@@ -70,11 +70,6 @@ class PlaylistDetailScreen extends StatelessWidget {
                 : playlist.tracks.isNotEmpty
                     ? playlist.tracks.first.color
                     : const Color(0xFF275F7D);
-        final bannerIcon = isFavorites
-            ? Icons.favorite_rounded
-            : isDownloads
-                ? Icons.download_rounded
-                : Icons.queue_music_rounded;
 
         return Scaffold(
           backgroundColor: const Color(0xFF08090B),
@@ -171,14 +166,19 @@ class PlaylistDetailScreen extends StatelessWidget {
                                             size: 72,
                                             radius: 16,
                                           )
-                                        : Container(
-                                            width: 72,
-                                            height: 72,
-                                            decoration: BoxDecoration(
-                                              color: Colors.white.withValues(alpha: .13),
-                                              borderRadius: BorderRadius.circular(16),
+                                        : ClipRRect(
+                                            borderRadius: BorderRadius.circular(16),
+                                            child: Image.file(
+                                              File(playlist.coverPath!),
+                                              width: 72,
+                                              height: 72,
+                                              fit: BoxFit.cover,
+                                              errorBuilder: (_, __, ___) =>
+                                                  const FlowLyArtworkSkeleton(
+                                                size: 72,
+                                                radius: 16,
+                                              ),
                                             ),
-                                            child: Icon(bannerIcon, size: 38),
                                           ),
                                     const SizedBox(width: 14),
                                     Expanded(
