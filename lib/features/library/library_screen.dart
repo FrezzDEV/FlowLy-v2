@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/flowly_accent.dart';
+import '../../core/ui/flowly_skeleton.dart';
 import '../../navigation/circle_reveal_route.dart';
 import '../player/player_controller.dart';
 import '../player/draggable_player.dart';
@@ -91,6 +92,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const Color(0xFF7D376F),
                   favorites.name,
                   '${favorites.tracks.length} треков',
+                  useSkeletonWhenNoImage: true,
                   onTapAt: (position) => _openPlaylist(
                     context,
                     PlayerController.favoritesPlaylistId,
@@ -102,6 +104,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const Color(0xFF32664E),
                   downloads.name,
                   '${downloads.tracks.length} треков',
+                  useSkeletonWhenNoImage: true,
                   onTapAt: (position) => _openPlaylist(
                     context,
                     PlayerController.downloadsPlaylistId,
@@ -152,6 +155,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     playlist.name,
                     '${playlist.tracks.length} треков',
                     imagePath: playlist.coverPath,
+                    useSkeletonWhenNoImage: true,
                     onTapAt: (position) =>
                         _openPlaylist(context, playlist.id, position),
                   ),
@@ -276,6 +280,7 @@ class _LibraryRow extends StatelessWidget {
     this.onTap,
     this.onTapAt,
     this.imagePath,
+    this.useSkeletonWhenNoImage = false,
   }) : assert(onTap != null || onTapAt != null);
 
   final IconData icon;
@@ -285,6 +290,7 @@ class _LibraryRow extends StatelessWidget {
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onTapAt;
   final String? imagePath;
+  final bool useSkeletonWhenNoImage;
 
   @override
   Widget build(BuildContext context) {
@@ -312,14 +318,17 @@ class _LibraryRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
           ),
           child: imagePath == null
-              ? Icon(icon, size: 27, color: Colors.white)
+              ? (useSkeletonWhenNoImage
+                  ? const FlowLyArtworkSkeleton(size: 52, radius: 14)
+                  : Icon(icon, size: 27, color: Colors.white))
               : ClipRRect(
                   borderRadius: BorderRadius.circular(14),
                   child: Image.file(
                     File(imagePath!),
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) =>
-                        Icon(icon, size: 27, color: Colors.white),
+                    errorBuilder: (_, __, ___) => useSkeletonWhenNoImage
+                        ? const FlowLyArtworkSkeleton(size: 52, radius: 14)
+                        : Icon(icon, size: 27, color: Colors.white),
                   ),
                 ),
         ),
