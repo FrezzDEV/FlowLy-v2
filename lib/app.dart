@@ -5,7 +5,7 @@ import 'core/theme/flowly_accent.dart';
 import 'features/home/home_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/library/library_screen.dart';
-import 'features/profile/profile_screen.dart';
+import 'features/settings/settings_screen.dart';
 import 'features/player/draggable_player.dart';
 
 class FlowLyApp extends StatelessWidget {
@@ -140,7 +140,7 @@ class _AppShellState extends State<AppShell> {
     HomeScreen(),
     SearchScreen(),
     LibraryScreen(),
-    ProfileScreen(),
+    SettingsScreen(),
   ];
 
   @override
@@ -203,9 +203,9 @@ class _AppShellState extends State<AppShell> {
                       label: 'Библиотека',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.person_outline_rounded, size: 24),
-                      selectedIcon: Icon(Icons.person_rounded, size: 26),
-                      label: 'Профиль',
+                      icon: Icon(Icons.settings_outlined, size: 24),
+                      selectedIcon: Icon(Icons.settings_rounded, size: 26),
+                      label: 'Настройки',
                     ),
                   ],
                 ),
