@@ -84,7 +84,10 @@ void main() {
       await tester.scrollUntilVisible(
         find.text(title),
         180,
-        scrollable: find.byKey(const ValueKey('settings-list')),
+        scrollable: find.descendant(
+          of: find.byKey(const ValueKey('settings-list')),
+          matching: find.byType(Scrollable),
+        ).first,
       );
       expect(
         find.text(title),
