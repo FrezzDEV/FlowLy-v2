@@ -315,12 +315,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _mixSection() {
-    final mixes = [
-      ('01', const Color(0xFF9C337F), const Color(0xFF3C184B)),
-      ('02', const Color(0xFF287AC3), const Color(0xFF10223F)),
-      ('03', const Color(0xFF2B8A68), const Color(0xFF102D25)),
-      ('04', const Color(0xFF8045C5), const Color(0xFF24123D)),
-    ];
+    final mixes = ['01', '02', '03', '04'];
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Padding(padding: EdgeInsets.symmetric(horizontal: 20), child: Text('Для тебя', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700))),
       const SizedBox(height: 14),
@@ -363,7 +358,7 @@ class HomeScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Мой микс\n${mixes[i].$1}',
+                      'Мой микс\n${mixes[i]}',
                       style: const TextStyle(
                         fontSize: 16,
                         height: 1.25,
