@@ -18,6 +18,7 @@ class SettingsScreen extends StatelessWidget {
           surfaceTintColor: Colors.transparent,
         ),
         body: ListView(
+          key: const ValueKey('settings-list'),
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: const [
             _SettingsSectionTitle('Приложение'),
