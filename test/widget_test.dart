@@ -9,8 +9,6 @@ import 'package:flowly/features/player/draggable_player.dart';
 import 'package:flowly/features/library/playlist_detail_screen.dart';
 import 'package:flowly/features/library/catalog_collection_screen.dart';
 import 'package:flowly/features/library/library_screen.dart';
-import 'package:flowly/features/profile/profile_screen.dart';
-import 'package:flowly/features/profile/profile_showcase.dart';
 import 'package:flowly/examples/circle_reveal_demo_page.dart';
 import 'package:flowly/examples/playlist_page.dart';
 
@@ -57,100 +55,31 @@ void main() {
     expect(find.text('Популярные жанры'), findsNothing);
     expect(find.text('Найди музыку'), findsOneWidget);
   });
-  testWidgets('profile settings menu offers settings, editor and share', (tester) async {
+  testWidgets('settings tab replaces the profile tab', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
 
-    await tester.tap(find.descendant(
+    final settingsDestination = find.descendant(
       of: find.byType(NavigationBar),
-      matching: find.byIcon(Icons.person_outline_rounded),
-    ));
+      matching: find.byIcon(Icons.settings_outlined),
+    );
+    expect(settingsDestination, findsOneWidget);
+
+    await tester.tap(settingsDestination);
     await pumpUi(tester);
 
-    await tester.tap(find.byTooltip('Настройки профиля'));
-    await pumpUi(tester);
     expect(find.text('Настройки'), findsOneWidget);
-    expect(find.text('Карандаш'), findsOneWidget);
-    expect(find.text('Поделиться профилем'), findsOneWidget);
-
-    await tester.tap(find.text('Карандаш'));
-    await pumpUi(tester);
-
-    expect(find.byType(ProfileEditorScreen), findsOneWidget);
-    expect(find.text('Предпросмотр профиля'), findsOneWidget);
-    final editorScrollable = find.descendant(
-      of: find.byType(ProfileEditorScreen),
-      matching: find.byType(Scrollable),
-    ).first;
-
-    // Avatar, banner, name and username can be edited from the live preview.
-    for (final tooltip in [
-      'Изменить баннер',
-      'Изменить аватар',
-      'Изменить имя',
-      'Изменить юзернейм',
+    for (final title in [
+      'Внешний вид',
+      'Язык',
+      'Качество звука',
+      'Уведомления',
+      'О приложении',
     ]) {
-      expect(find.byTooltip(tooltip), findsOneWidget);
+      expect(find.text(title), findsOneWidget);
     }
-    // The duplicated controls and profile showcase have been removed.
-    expect(find.text('Аватарка'), findsNothing);
-    expect(find.text('Витрина профиля'), findsNothing);
-    expect(find.text('Добавить контент'), findsNothing);
-
-    await tester.scrollUntilVisible(
-      find.text('Акцентный цвет'),
-      260,
-      scrollable: editorScrollable,
-    );
-    expect(find.text('Акцентный цвет'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Рамка аватарки'),
-      260,
-      scrollable: editorScrollable,
-    );
-    expect(find.text('Рамка аватарки'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Показывать плейлисты'),
-      260,
-      scrollable: editorScrollable,
-    );
-    for (final label in [
-      'Показывать плейлисты',
-      'Показывать треки',
-      'Показывать альбомы',
-      'Показывать авторов',
-    ]) {
-      await tester.scrollUntilVisible(
-        find.text(label),
-        180,
-        scrollable: editorScrollable,
-      );
-      expect(find.text(label), findsOneWidget);
-    }
-  });
-
-  testWidgets('profile shows the five showcase sections with edit buttons', (tester) async {
-    await tester.pumpWidget(const FlowLyApp());
-
-    await tester.tap(find.descendant(
-      of: find.byType(NavigationBar),
-      matching: find.byIcon(Icons.person_outline_rounded),
-    ));
-    await pumpUi(tester);
-
-    for (final title in ['Избранное', 'Плейлисты', 'Треки', 'Альбомы', 'Авторы']) {
-      // Featured cards reuse words like «Плейлисты», so match the header widget.
-      expect(find.widgetWithText(ProfileSectionHeader, title), findsOneWidget,
-          reason: title);
-    }
-    expect(find.text('Редактировать'), findsNWidgets(5));
-    expect(find.text('Любимые треки'), findsOneWidget);
-    expect(find.text('Мой Микс'), findsOneWidget);
-    expect(find.text('27 подписчиков'), findsOneWidget);
-    expect(find.text('Lord Huron'), findsOneWidget);
-
-    await tester.tap(find.text('Редактировать').first);
-    await pumpUi(tester);
-    expect(find.byType(ProfileEditorScreen), findsOneWidget);
+    expect(find.text('Карандаш'), findsNothing);
+    expect(find.text('Поделиться профилем'), findsNothing);
+    expect(find.text('Редактировать'), findsNothing);
   });
 
   testWidgets('home favorites quick tile opens the playlist screen', (tester) async {
