@@ -74,16 +74,37 @@ class FlowLyApp extends StatelessWidget {
                 selectionHandleColor: accent,
               ),
               switchTheme: SwitchThemeData(
-                thumbColor: WidgetStateProperty.resolveWith<Color?>(
-                  (states) => states.contains(WidgetState.selected)
+                // Keep the thumb and track visually distinct. With a white
+                // accent, using the accent for both makes the whole switch
+                // look like one solid white pill.
+                thumbColor: WidgetStateProperty.resolveWith<Color?>((states) {
+                  if (states.contains(WidgetState.disabled)) {
+                    return const Color(0xFF55585F);
+                  }
+                  if (states.contains(WidgetState.selected)) {
+                    return accent.computeLuminance() > .55
+                        ? const Color(0xFF111216)
+                        : Colors.white;
+                  }
+                  return const Color(0xFFB8BBC2);
+                }),
+                trackColor: WidgetStateProperty.resolveWith<Color?>((states) {
+                  if (states.contains(WidgetState.disabled)) {
+                    return const Color(0xFF202126);
+                  }
+                  return states.contains(WidgetState.selected)
                       ? accent
-                      : const Color(0xFF8D9096),
-                ),
-                trackColor: WidgetStateProperty.resolveWith<Color?>(
-                  (states) => states.contains(WidgetState.selected)
-                      ? accent.withValues(alpha: .42)
-                      : const Color(0xFF292B30),
-                ),
+                      : const Color(0xFF303238);
+                }),
+                trackOutlineColor:
+                    WidgetStateProperty.resolveWith<Color?>((states) {
+                  if (states.contains(WidgetState.selected)) {
+                    return accent;
+                  }
+                  return const Color(0xFF565960);
+                }),
+                overlayColor:
+                    const WidgetStatePropertyAll(Colors.transparent),
               ),
               useMaterial3: true,
               pageTransitionsTheme: const PageTransitionsTheme(
