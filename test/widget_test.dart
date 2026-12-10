@@ -23,6 +23,14 @@ Future<void> pumpPlayerUi(WidgetTester tester) async {
   }
 }
 
+Future<void> pumpUi(WidgetTester tester) async {
+  // Artwork shimmer intentionally repeats, so pump finite transition frames
+  // instead of waiting for the entire widget tree to become idle.
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
 void main() {
   SharedPreferences.setMockInitialValues({});
   testWidgets('FlowLy opens on home and navigation changes tabs', (tester) async {
@@ -38,14 +46,14 @@ void main() {
       250,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     expect(find.text('Популярное'), findsOneWidget);
 
     await tester.tap(find.descendant(
       of: find.byType(NavigationBar),
       matching: find.byIcon(Icons.search_rounded),
     ));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     expect(find.text('Популярные жанры'), findsNothing);
     expect(find.text('Найди музыку'), findsOneWidget);
   });
@@ -56,16 +64,16 @@ void main() {
       of: find.byType(NavigationBar),
       matching: find.byIcon(Icons.person_outline_rounded),
     ));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     await tester.tap(find.byTooltip('Настройки профиля'));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     expect(find.text('Настройки'), findsOneWidget);
     expect(find.text('Карандаш'), findsOneWidget);
     expect(find.text('Поделиться профилем'), findsOneWidget);
 
     await tester.tap(find.text('Карандаш'));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     expect(find.byType(ProfileEditorScreen), findsOneWidget);
     expect(find.text('Предпросмотр профиля'), findsOneWidget);
@@ -127,7 +135,7 @@ void main() {
       of: find.byType(NavigationBar),
       matching: find.byIcon(Icons.person_outline_rounded),
     ));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     for (final title in ['Избранное', 'Плейлисты', 'Треки', 'Альбомы', 'Авторы']) {
       // Featured cards reuse words like «Плейлисты», so match the header widget.
@@ -141,14 +149,14 @@ void main() {
     expect(find.text('Lord Huron'), findsOneWidget);
 
     await tester.tap(find.text('Редактировать').first);
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     expect(find.byType(ProfileEditorScreen), findsOneWidget);
   });
 
   testWidgets('home favorites quick tile opens the playlist screen', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
     await tester.tap(find.text('Избранное').first);
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     expect(find.byType(PlaylistDetailScreen), findsOneWidget);
     expect(find.text('Твои любимые треки'), findsOneWidget);
@@ -269,7 +277,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: PlaylistDetailScreen(playlistId: playlist.id)),
     );
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     expect(find.text('Тест загрузки всех треков'), findsOneWidget);
     expect(find.text('Скачать все'), findsOneWidget);
@@ -277,7 +285,7 @@ void main() {
     expect(find.text('Afterlife'), findsOneWidget);
 
     await tester.tap(find.text('Скачать все'));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     final downloads = player.playlistById(
       PlayerController.downloadsPlaylistId,
@@ -304,7 +312,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(home: PlaylistDetailScreen(playlistId: playlist.id)),
     );
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     expect(find.text('Скачано'), findsOneWidget);
     final button = tester.widget<FilledButton>(
@@ -320,20 +328,20 @@ void main() {
   testWidgets('library categories open artists and albums', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
     await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.byType(CustomPaint)));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     await tester.tap(find.text('Исполнители'));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     expect(find.text('Ed Sheeran'), findsWidgets);
     await tester.tap(find.text('Ed Sheeran').first);
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     expect(find.text('Afterlife'), findsWidgets);
     expect(find.byType(CatalogCollectionScreen), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.arrow_back_rounded).last);
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     await tester.tap(find.text('Альбомы'));
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     await tester.scrollUntilVisible(
       find.text('OutRun'),
       220,
@@ -342,7 +350,7 @@ void main() {
         matching: find.byType(Scrollable),
       ).first,
     );
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
     expect(find.text('OutRun'), findsOneWidget);
   });
 
@@ -383,7 +391,7 @@ void main() {
   testWidgets('playlist screen keeps bottom navigation and mini player visible', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
     await tester.tap(find.text('Избранное').first);
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     expect(find.byType(PlaylistDetailScreen), findsOneWidget);
     expect(find.byType(NavigationBar), findsOneWidget);
@@ -437,7 +445,7 @@ void main() {
   testWidgets('tapping any part of the mini player opens the full player', (tester) async {
     final player = PlayerController.instance;
     await tester.pumpWidget(const FlowLyApp());
-    await tester.pumpAndSettle();
+    await pumpUi(tester);
 
     // Tap the album art edge rather than the title or transport buttons.
     await tester.tapAt(const Offset(20, 500));
