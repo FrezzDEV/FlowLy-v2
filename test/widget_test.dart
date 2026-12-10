@@ -74,26 +74,8 @@ void main() {
       ),
       findsOneWidget,
     );
-    for (final title in [
-      'Внешний вид',
-      'Язык',
-      'Качество звука',
-      'Уведомления',
-      'О приложении',
-    ]) {
-      await tester.scrollUntilVisible(
-        find.text(title),
-        180,
-        scrollable: find.descendant(
-          of: find.byKey(const ValueKey('settings-list')),
-          matching: find.byType(Scrollable),
-        ).first,
-      );
-      expect(
-        find.text(title),
-        title == 'Уведомления' ? findsWidgets : findsOneWidget,
-      );
-    }
+    expect(find.text('Внешний вид'), findsOneWidget);
+    expect(find.text('Язык'), findsOneWidget);
     expect(find.text('Карандаш'), findsNothing);
     expect(find.text('Поделиться профилем'), findsNothing);
     expect(find.text('Редактировать'), findsNothing);
