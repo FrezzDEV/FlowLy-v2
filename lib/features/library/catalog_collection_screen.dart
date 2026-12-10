@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/ui/flowly_skeleton.dart';
+
 import '../../navigation/reveal_stagger.dart';
 import '../player/draggable_player.dart';
 import '../player/player_controller.dart';
@@ -90,14 +92,9 @@ class CatalogCollectionScreen extends StatelessWidget {
               return RevealStagger(
                 index: index,
                 child: ListTile(
-                  leading: Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: track.color,
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(track.icon),
+                  leading: const FlowLyArtworkSkeleton(
+                    size: 48,
+                    radius: 11,
                   ),
                   title: Text(track.title),
                   subtitle: Text(track.artist),
