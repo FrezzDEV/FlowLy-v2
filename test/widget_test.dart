@@ -84,10 +84,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.text(title),
         180,
-        scrollable: find.descendant(
-          of: find.byType(SettingsScreen),
-          matching: find.byType(Scrollable),
-        ).first,
+        scrollable: find.byType(Scrollable).first,
       );
       expect(
         find.text(title),
