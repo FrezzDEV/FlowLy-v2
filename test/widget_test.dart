@@ -67,7 +67,13 @@ void main() {
     await tester.tap(settingsDestination);
     await pumpUi(tester);
 
-    expect(find.text('Настройки'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.text('Настройки'),
+      ),
+      findsOneWidget,
+    );
     for (final title in [
       'Внешний вид',
       'Язык',
