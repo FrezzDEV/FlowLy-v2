@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../../core/ui/flowly_skeleton.dart';
+
 import '../player/player_controller.dart';
 
 const _plaqueColor = Color(0xB3000000);
@@ -388,10 +390,10 @@ class _PlaylistCard extends StatelessWidget {
       art = Image.file(
         File(data.coverPath!),
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => _PlaylistFallback(color: data.color),
+        errorBuilder: (_, __, ___) => const _PlaylistFallback(),
       );
     } else if (data.color != null) {
-      art = _PlaylistFallback(color: data.color);
+      art = const _PlaylistFallback();
     } else {
       art = _PlaylistArtwork(kind: data.art);
     }
@@ -446,27 +448,12 @@ class _PlaylistCard extends StatelessWidget {
 }
 
 class _PlaylistFallback extends StatelessWidget {
-  const _PlaylistFallback({this.color});
-
-  final Color? color;
+  const _PlaylistFallback();
 
   @override
-  Widget build(BuildContext context) {
-    final base = color ?? const Color(0xFF275F7D);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [base, Color.lerp(base, Colors.black, .6)!],
-        ),
-      ),
-      child: const Align(
-        alignment: Alignment(0, -.35),
-        child: Icon(Icons.queue_music_rounded, size: 44, color: Colors.white70),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => const SizedBox.expand(
+        child: FlowLySkeletonBlock(radius: 0),
+      );
 }
 
 class _PlaylistArtwork extends StatelessWidget {
