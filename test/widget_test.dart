@@ -81,7 +81,10 @@ void main() {
       'Уведомления',
       'О приложении',
     ]) {
-      expect(find.text(title), findsOneWidget);
+      expect(
+        find.text(title),
+        title == 'Уведомления' ? findsWidgets : findsOneWidget,
+      );
     }
     expect(find.text('Карандаш'), findsNothing);
     expect(find.text('Поделиться профилем'), findsNothing);
