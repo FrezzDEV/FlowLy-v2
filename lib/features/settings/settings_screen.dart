@@ -4,7 +4,6 @@ class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
   static const _background = Color(0xFF08090B);
-  static const _muted = Color(0xFF9B9DA4);
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -107,11 +106,8 @@ class _SettingsRow extends StatelessWidget {
         ),
         subtitle: Text(
           subtitle,
-          style: const TextStyle(color: _SettingsScreenMuted.color),
+          style: const TextStyle(color: Color(0xFF9B9DA4)),
         ),
       );
 }
 
-class _SettingsScreenMuted {
-  static const color = Color(0xFF9B9DA4);
-}
