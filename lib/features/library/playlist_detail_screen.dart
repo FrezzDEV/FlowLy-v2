@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/flowly_accent.dart';
+import '../../core/ui/flowly_skeleton.dart';
 
 import '../../navigation/reveal_stagger.dart';
 import '../player/player_controller.dart';
@@ -159,30 +160,26 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 ),
                               ),
                               Positioned(
-                                right: -26,
-                                top: -36,
-                                child: Icon(
-                                  bannerIcon,
-                                  size: 210,
-                                  color: Colors.white.withValues(alpha: .12),
-                                ),
-                              ),
-                              Positioned(
                                 left: 20,
                                 right: 20,
                                 bottom: 20,
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
-                                    Container(
-                                      width: 72,
-                                      height: 72,
-                                      decoration: BoxDecoration(
-                                        color: Colors.white.withValues(alpha: .13),
-                                        borderRadius: BorderRadius.circular(16),
-                                      ),
-                                      child: Icon(bannerIcon, size: 38),
-                                    ),
+                                    playlist.coverPath == null
+                                        ? const FlowLyArtworkSkeleton(
+                                            size: 72,
+                                            radius: 16,
+                                          )
+                                        : Container(
+                                            width: 72,
+                                            height: 72,
+                                            decoration: BoxDecoration(
+                                              color: Colors.white.withValues(alpha: .13),
+                                              borderRadius: BorderRadius.circular(16),
+                                            ),
+                                            child: Icon(bannerIcon, size: 38),
+                                          ),
                                     const SizedBox(width: 14),
                                     Expanded(
                                       child: Column(
@@ -356,22 +353,9 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 horizontal: 8,
                                 vertical: 3,
                               ),
-                              leading: Container(
-                                width: 52,
-                                height: 52,
-                                decoration: BoxDecoration(
-                                  color: track.color,
-                                  borderRadius: BorderRadius.circular(11),
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [
-                                      track.color,
-                                      const Color(0xFF17181D),
-                                    ],
-                                  ),
-                                ),
-                                child: Icon(track.icon, size: 28),
+                              leading: const FlowLyArtworkSkeleton(
+                                size: 52,
+                                radius: 11,
                               ),
                               title: Text(
                                 track.title,
@@ -465,14 +449,9 @@ class PlaylistDetailScreen extends StatelessWidget {
                                       horizontal: 8,
                                       vertical: 3,
                                     ),
-                                    leading: Container(
-                                      width: 52,
-                                      height: 52,
-                                      decoration: BoxDecoration(
-                                        color: track.color,
-                                        borderRadius: BorderRadius.circular(11),
-                                      ),
-                                      child: Icon(track.icon, size: 28),
+                                    leading: const FlowLyArtworkSkeleton(
+                                      size: 52,
+                                      radius: 11,
                                     ),
                                     title: Text(
                                       track.title,
