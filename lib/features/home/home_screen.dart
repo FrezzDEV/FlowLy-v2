@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/flowly_accent.dart';
+import '../../core/ui/flowly_skeleton.dart';
 
 import '../../navigation/circle_reveal_route.dart';
 import '../player/player_controller.dart';
@@ -99,15 +100,15 @@ class HomeScreen extends StatelessWidget {
 
   Widget _quickGrid() {
     final items = [
-      ('Избранное', Icons.favorite_rounded, const Color(0xFF6D4B9D)),
-      ('Скачанные', Icons.download_rounded, const Color(0xFF32664E)),
-      ('Afterlife', Icons.waves_rounded, const Color(0xFF24617B)),
-      ('Chill mix', Icons.bolt_rounded, const Color(0xFF713B36)),
-      ('Night Drive', Icons.directions_car_rounded, const Color(0xFF173C65)),
-      ('Мой микс 01', Icons.graphic_eq_rounded, const Color(0xFF7B3B75)),
-      ('Любимые', Icons.favorite_border_rounded, const Color(0xFF6A4A34)),
-      ('As It Was', Icons.album_rounded, const Color(0xFF485C76)),
-      ('В дорогу', Icons.headphones_rounded, const Color(0xFF2D6554)),
+      'Избранное',
+      'Скачанные',
+      'Afterlife',
+      'Chill mix',
+      'Night Drive',
+      'Мой микс 01',
+      'Любимые',
+      'As It Was',
+      'В дорогу',
     ];
     final playTracks = [
       PlayerController.catalog[4],
@@ -168,15 +169,41 @@ class HomeScreen extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [items[i].$3, const Color(0xFF111216)]))),
-                        Positioned(right: -13, top: -14, child: Icon(items[i].$2, size: 86, color: Colors.white.withValues(alpha: .10))),
+                        const Positioned.fill(
+                          child: FlowLySkeletonBlock(radius: 14),
+                        ),
+                        const Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Color(0xD9000000),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                         Padding(
                           padding: const EdgeInsets.all(10),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.end, children: [
-                            Icon(items[i].$2, color: i == 0 ? Colors.pink[100] : Colors.white.withValues(alpha: .9), size: 21),
-                            const SizedBox(height: 7),
-                            Text(items[i].$1, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, height: 1.15)),
-                          ]),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Text(
+                                items[i],
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -218,20 +245,34 @@ class HomeScreen extends StatelessWidget {
                 height: 172,
                 child: ClipRRect(
                   borderRadius: BorderRadius.circular(18),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(color: Colors.white.withValues(alpha: .10)),
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [track.color, const Color(0xFF151619)],
+                  child: Stack(
+                    children: [
+                      const Positioned.fill(
+                        child: FlowLySkeletonBlock(radius: 18),
                       ),
-                    ),
-                    child: Stack(children: [
-                      Positioned(
-                        right: -18,
-                        top: 10,
-                        child: Icon(track.icon, size: 130, color: Colors.white.withValues(alpha: .12)),
+                      const Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Colors.transparent,
+                                Color(0xE6101114),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned.fill(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: .10),
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
                       ),
                       Positioned(
                         left: 14,
@@ -240,13 +281,29 @@ class HomeScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(track.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                            Text(
+                              track.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
                             const SizedBox(height: 4),
-                            Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: _muted, fontSize: 13)),
+                            Text(
+                              track.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: _muted,
+                                fontSize: 13,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    ]),
+                    ],
                   ),
                 ),
               ),
@@ -279,14 +336,45 @@ class HomeScreen extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: Colors.white.withValues(alpha: .10)),
-            gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [mixes[i].$2, mixes[i].$3]),
           ),
-          child: Stack(children: [
-            Positioned(right: -28, top: -30, child: Icon(Icons.waves_rounded, size: 112, color: Colors.white.withValues(alpha: .12))),
-            Align(alignment: Alignment.bottomLeft, child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Мой микс\n${mixes[i].$1}', style: const TextStyle(fontSize: 16, height: 1.25, fontWeight: FontWeight.w700)),
-            ])),
-          ]),
+          child: Stack(
+            children: [
+              const Positioned.fill(
+                child: FlowLySkeletonBlock(radius: 16),
+              ),
+              const Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Color(0xE6101114),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.bottomLeft,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Мой микс\n${mixes[i].$1}',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        height: 1.25,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       )),
     ]);
@@ -306,14 +394,9 @@ class HomeScreen extends StatelessWidget {
         ListTile(
           onTap: () => PlayerController.instance.playTrack(song),
           contentPadding: EdgeInsets.zero,
-          leading: Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              gradient: LinearGradient(colors: [song.color, const Color(0xFF17181B)]),
-            ),
-            child: Icon(song.icon, color: Colors.white70, size: 28),
+          leading: const FlowLyArtworkSkeleton(
+            size: 54,
+            radius: 10,
           ),
           title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           subtitle: Text(song.artist, style: const TextStyle(color: _muted, fontSize: 13)),
