@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/flowly_accent.dart';
+import '../../core/ui/flowly_skeleton.dart';
 
 import '../../core/storage/local_image_storage.dart';
 import '../player/player_controller.dart';
@@ -343,11 +344,25 @@ Future<void> showSaveTrackToPlaylistSheet(
                         : const Color(0xFF282A31),
                     borderRadius: BorderRadius.circular(13),
                   ),
-                  child: Icon(
-                    playlist.id == PlayerController.favoritesPlaylistId
-                        ? Icons.favorite_rounded
-                        : Icons.queue_music_rounded,
-                  ),
+                  child: playlist.coverPath == null
+                      ? const FlowLyArtworkSkeleton(
+                          size: 46,
+                          radius: 13,
+                        )
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(13),
+                          child: Image.file(
+                            File(playlist.coverPath!),
+                            width: 46,
+                            height: 46,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const FlowLyArtworkSkeleton(
+                              size: 46,
+                              radius: 13,
+                            ),
+                          ),
+                        ),
                 ),
                 title: Text(playlist.name),
                 subtitle: Text('${playlist.tracks.length} треков'),
@@ -507,14 +522,9 @@ Future<void> showPlaylistDetailsSheet(
                                 track,
                               ),
                               child: ListTile(
-                                leading: Container(
-                                  width: 46,
-                                  height: 46,
-                                  decoration: BoxDecoration(
-                                    color: track.color,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Icon(track.icon),
+                                leading: const FlowLyArtworkSkeleton(
+                                  size: 46,
+                                  radius: 10,
                                 ),
                                 title: Text(track.title),
                                 subtitle: Text(track.artist),
