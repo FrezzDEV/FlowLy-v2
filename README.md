@@ -1,6 +1,6 @@
 # FlowLy
 
-Flutter mobile UI prototype for the FlowLy music app. The current phase is intentionally UI-only: catalogue, playback, mixes, profile data and search results are demonstration content. No external music provider or backend is called.
+Flutter mobile UI prototype for the FlowLy music app. The current phase is intentionally UI-only: catalogue, playback, mixes, profile data and search results are demonstration content. No external music provider, backend, or remote API is connected.
 
 ## Requirements
 - Flutter stable (Dart 3.3+)
@@ -34,18 +34,20 @@ Workflow `.github/workflows/android-apk.yml` runs on pushes, pull requests and m
 lib/
   app.dart
   main.dart
-  core/network/api_client.dart
+  core/
+    storage/
+    theme/
+    ui/
   features/
-    home/home_screen.dart
-    search/search_screen.dart
-    library/library_screen.dart
-    profile/profile_screen.dart
+    home/
+    search/
+    library/
+    player/
+    settings/
+  navigation/
 test/widget_test.dart
 .github/workflows/android-apk.yml
 ```
-
-## Future API boundary
-Add repositories per feature (e.g. `HomeRepository`, `SearchRepository`, `LibraryRepository`, `ProfileRepository`) and inject an `ApiClient` when backend integration begins. Configure the base URL with `--dart-define=API_BASE_URL=https://your-api.example/api`. The placeholder defaults to `http://10.0.2.2:8000/api` for an Android emulator.
 
 ## UI notes
 - Dark theme, responsive 3×3 quick-access grid, horizontally scrolling popular tracks and mixes, recent track list with context menus.
