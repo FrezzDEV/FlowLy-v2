@@ -39,46 +39,62 @@ class DeezerService {
   static const _baseUrl = 'https://api.deezer.com';
   static const _flowLyApiBase = String.fromEnvironment('FLOWLY_API_BASE_URL');
 
-  Uri _buildUri(
+  Uri _buildUri(String base, String path, Map<String, String> query) =>
+      Uri.parse('$base$path').replace(queryParameters: query);
+
+  Future<String> _fetchBody(
     String directPath,
     String apiPath,
     Map<String, String> query,
-  ) {
-    final configuredBase = _flowLyApiBase.trim();
+  ) async {
+    final configuredBase = _flowLyApiBase.trim().replaceFirst(RegExp(r'/+$'), '');
     if (configuredBase.isNotEmpty) {
-      final base = configuredBase.replaceAll(RegExp(r'/+$'), '');
-      return Uri.parse('$base/api/v1$apiPath').replace(queryParameters: query);
+      try {
+        final response = await http
+            .get(_buildUri('$configuredBase/api/v1', apiPath, query))
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic> &&
+              decoded['error'] == null &&
+              decoded['detail'] == null &&
+              decoded['data'] is List) {
+            return response.body;
+          }
+        }
+      } catch (_) {
+        // Render may be waking from its free-tier idle state; fall back directly.
+      }
     }
-    return Uri.parse('$_baseUrl$directPath').replace(queryParameters: query);
+
+    final response = await http
+        .get(_buildUri(_baseUrl, directPath, query))
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw DeezerApiException('Deezer HTTP ${response.statusCode}');
+    }
+    return response.body;
   }
 
   Future<List<DeezerTrackData>> fetchChart({int limit = 40}) async {
-    final uri = _buildUri(
+    final body = await _fetchBody(
       '/chart/0/tracks',
       '/chart',
       {'limit': '$limit'},
     );
-    final response = await http.get(uri).timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) {
-      throw DeezerApiException('Music API HTTP ${response.statusCode}');
-    }
-    return _parseTrackList(response.body);
+    return _parseTrackList(body);
   }
 
   Future<List<DeezerTrackData>> fetchTrackRadio(
     int trackId, {
     int limit = 25,
   }) async {
-    final uri = _buildUri(
+    final body = await _fetchBody(
       '/track/$trackId/radio',
       '/track/$trackId/similar',
       {'limit': '$limit'},
     );
-    final response = await http.get(uri).timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) {
-      throw DeezerApiException('Music API HTTP ${response.statusCode}');
-    }
-    return _parseTrackList(response.body);
+    return _parseTrackList(body);
   }
 
   Future<List<DeezerTrackData>> searchTracks(
@@ -87,16 +103,12 @@ class DeezerService {
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return const [];
-    final uri = _buildUri(
+    final body = await _fetchBody(
       '/search',
       '/search',
       {'q': cleanQuery, 'limit': '$limit'},
     );
-    final response = await http.get(uri).timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) {
-      throw DeezerApiException('Music API HTTP ${response.statusCode}');
-    }
-    return _parseTrackList(response.body);
+    return _parseTrackList(body);
   }
 
   List<DeezerTrackData> _parseTrackList(String body) {
@@ -104,8 +116,13 @@ class DeezerService {
     if (decoded is! Map<String, dynamic>) {
       throw const DeezerApiException('Invalid Deezer response');
     }
+    if (decoded['error'] != null || decoded['detail'] != null) {
+      throw DeezerApiException((decoded['error'] ?? decoded['detail']).toString());
+    }
     final raw = decoded['data'];
-    if (raw is! List) return const [];
+    if (raw is! List) {
+      throw const DeezerApiException('Deezer response does not contain a track list');
+    }
 
     return raw.whereType<Map<String, dynamic>>().map((item) {
       final artist = item['artist'];
