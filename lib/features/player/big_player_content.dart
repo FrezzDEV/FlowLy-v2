@@ -267,7 +267,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     final title = _track.title;
     final nextState = _downloaded.contains(title)
         ? DlState.done
-        : _busy.containsKey(title)
+        : _busy.contains(title)
             ? DlState.busy
             : DlState.idle;
 
@@ -355,11 +355,11 @@ class _BigPlayerContentState extends State<BigPlayerContent>
         _arrowController.forward();
         _doneController.forward();
       } catch (error) {
-        _busy.remove(title);
+        final wasActive = _busy.remove(title);
         _busyStartedAt.remove(title);
         _ring.stop();
         _ring.value = 0;
-        if (!mounted) return;
+        if (!mounted || wasActive == null) return;
         if (_track.title == title) setState(() => _dl = DlState.idle);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Не удалось скачать трек: $error')),
