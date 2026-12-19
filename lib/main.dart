@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:audio_service/audio_service.dart';
 import 'app.dart';
@@ -20,6 +19,8 @@ Future<void> main() async {
     ),
   );
   await FlowLyAccent.initialize();
+  // Restore the local library before the first player widget is built.
+  // Remote catalog discovery is started in the background by initialize().
+  await PlayerController.instance.initialize();
   runApp(const FlowLyApp());
-  unawaited(PlayerController.instance.initialize());
 }

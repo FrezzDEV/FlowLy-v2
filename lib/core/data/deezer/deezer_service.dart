@@ -2,8 +2,6 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
-import '../api/flowly_api_service.dart';
-
 class DeezerTrackData {
   const DeezerTrackData({
     required this.id,
@@ -91,15 +89,8 @@ class DeezerService {
     int trackId, {
     int limit = 25,
   }) async {
-    if (FlowLyApiService.instance.isConfigured) {
-      try {
-        final data = await FlowLyApiService.instance.fetchSimilarData(trackId);
-        final tracks = _parseTrackList(jsonEncode({'data': data['data']}));
-        return tracks.take(limit).toList(growable: false);
-      } catch (_) {
-        // Direct Deezer Radio remains the fallback if the API or Last.fm is down.
-      }
-    }
+    // Deezer Radio only supplies candidate tracks. Ranking is owned by the
+    // local FlowLy recommender and never calls the optional FlowLy API/Last.fm.
     final response = await http
         .get(_buildUri(_baseUrl, '/track/$trackId/radio', {'limit': '$limit'}))
         .timeout(const Duration(seconds: 12));

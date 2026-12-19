@@ -94,6 +94,113 @@ class MusicPlaylist {
       );
 }
 
+/// In-app recommendation ranking. It requires no API key, remote ranking
+/// service, or server-side user profile. External catalogs only expand candidates.
+class MusicRecommendationEngine {
+  static const Set<String> _ignoredTokens = {
+    'feat', 'ft', 'official', 'audio', 'video', 'lyrics', 'remix',
+    'version', 'prod', 'single', 'album', 'the', 'and', 'with',
+  };
+
+  static String _normalize(String value) => value
+      .toLowerCase()
+      .replaceAll(RegExp(r'[^a-zа-яё0-9]+', caseSensitive: false), ' ')
+      .trim();
+
+  static Set<String> _tokens(String value) => _normalize(value)
+      .split(RegExp(r'\s+'))
+      .where((token) => token.length > 1 && !_ignoredTokens.contains(token))
+      .toSet();
+
+  static double _overlap(String first, String second) {
+    final a = _tokens(first);
+    final b = _tokens(second);
+    if (a.isEmpty || b.isEmpty) return 0;
+    final intersection = a.intersection(b).length;
+    final union = a.union(b).length;
+    return union == 0 ? 0 : intersection / union;
+  }
+
+  static String _identity(PlayerTrack track) => track.deezerId != null
+      ? 'id:${track.deezerId}'
+      : 'text:${_normalize(track.title)}|${_normalize(track.artist)}';
+
+  static List<PlayerTrack> recommend({
+    required Iterable<PlayerTrack> history,
+    required Iterable<PlayerTrack> favorites,
+    required Iterable<PlayerTrack> candidates,
+    int limit = 24,
+  }) {
+    if (limit <= 0) return const <PlayerTrack>[];
+    final historyList = history.toList(growable: false);
+    final favoriteList = favorites.toList(growable: false);
+    final heard = <String>{
+      ...historyList.map(_identity),
+      ...favoriteList.map(_identity),
+    };
+    final seeds = <({PlayerTrack track, double weight})>[];
+    for (var i = 0; i < historyList.length && i < 20; i++) {
+      seeds.add((track: historyList[i], weight: 1 / (1 + i * .16)));
+    }
+    for (final favorite in favoriteList) {
+      seeds.add((track: favorite, weight: 1.35));
+    }
+
+    final scored = <({PlayerTrack track, double score})>[];
+    final seen = <String>{};
+    for (final candidate in candidates) {
+      final identity = _identity(candidate);
+      if (!seen.add(identity) || heard.contains(identity)) continue;
+      var score = 0.0;
+      for (final seed in seeds) {
+        final source = seed.track;
+        final weight = seed.weight;
+        if (_normalize(candidate.artist) == _normalize(source.artist)) {
+          score += 5.0 * weight;
+        }
+        if (_normalize(candidate.album).isNotEmpty &&
+            _normalize(candidate.album) == _normalize(source.album)) {
+          score += 2.2 * weight;
+        }
+        score += _overlap(candidate.artist, source.artist) * 2.0 * weight;
+        score += _overlap(candidate.title, source.title) * 1.1 * weight;
+        if (candidate.duration.inSeconds > 0 &&
+            source.duration.inSeconds > 0) {
+          final delta = (candidate.duration.inSeconds -
+                  source.duration.inSeconds)
+              .abs();
+          score += (1 - (delta / 180).clamp(0.0, 1.0).toDouble()) *
+              .25 * weight;
+        }
+      }
+      if (score > 0) scored.add((track: candidate, score: score));
+    }
+
+    // Re-rank for artist diversity without discarding strong seed affinity.
+    final remaining = [...scored];
+    final result = <PlayerTrack>[];
+    final artistCounts = <String, int>{};
+    while (remaining.isNotEmpty && result.length < limit) {
+      var bestIndex = 0;
+      var bestScore = double.negativeInfinity;
+      for (var i = 0; i < remaining.length; i++) {
+        final item = remaining[i];
+        final artist = _normalize(item.track.artist);
+        final adjusted = item.score - (artistCounts[artist] ?? 0) * 1.15;
+        if (adjusted > bestScore) {
+          bestScore = adjusted;
+          bestIndex = i;
+        }
+      }
+      final selected = remaining.removeAt(bestIndex).track;
+      result.add(selected);
+      final artist = _normalize(selected.artist);
+      artistCounts[artist] = (artistCounts[artist] ?? 0) + 1;
+    }
+    return List<PlayerTrack>.unmodifiable(result);
+  }
+}
+
 class PlayerController extends ChangeNotifier {
   static final PlayerController instance = PlayerController._();
 
@@ -103,6 +210,8 @@ class PlayerController extends ChangeNotifier {
   static const String _recentSearchesKey = 'flowly.search.history.v1';
   static const String _recentSearchTracksKey = 'flowly.search.tracks.v1';
   static const String _recentlyPlayedKey = 'flowly.recently.played.v1';
+  static const String _recommendationCandidatesKey =
+      'flowly.recommendation.candidates.v1';
 
   // Real catalog entries are loaded from Deezer. No fabricated demo tracks.
   static List<PlayerTrack> catalog = <PlayerTrack>[];
@@ -130,6 +239,8 @@ class PlayerController extends ChangeNotifier {
   final List<String> _recentSearchQueries = <String>[];
   final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
   final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
+  final List<PlayerTrack> _recommendationCandidates = <PlayerTrack>[];
+  List<PlayerTrack> _recommendations = <PlayerTrack>[];
   List<PlayerTrack> _playQueue = <PlayerTrack>[];
   bool _handlingCompletion = false;
   int _radioRequest = 0;
@@ -144,8 +255,15 @@ class PlayerController extends ChangeNotifier {
   List<LastFmTag> get currentTrackTags => List.unmodifiable(_currentTrackTags);
   List<LastFmTrack> get lastFmSimilarTracks => List.unmodifiable(_lastFmSimilarTracks);
 
+  /// Ranked locally from listening history and cached candidate metadata.
+  /// The playback queue remains separate from the recommendation feed.
   List<PlayerTrack> get recommendations =>
-      List<PlayerTrack>.unmodifiable(_playQueue);
+      List<PlayerTrack>.unmodifiable(_recommendations);
+
+  bool isTrackFavorite(PlayerTrack track) =>
+      playlistById(favoritesPlaylistId)?.tracks.any(
+        (item) => _sameTrack(item, track),
+      ) ?? false;
 
   PlayerController._() {
     _audioPlayer.playerStateStream.listen((state) {
@@ -260,6 +378,8 @@ class PlayerController extends ChangeNotifier {
         item.artist == track.artist);
     _recentlyPlayed.insert(0, track);
     if (_recentlyPlayed.length > 20) _recentlyPlayed.removeLast();
+    _refreshRecommendations();
+    notifyListeners();
     await _persistHistory();
   }
 
@@ -454,6 +574,13 @@ class PlayerController extends ChangeNotifier {
       _recentlyPlayed
         ..clear()
         ..addAll(_readStoredTracks(preferences.getString(_recentlyPlayedKey)));
+      _recommendationCandidates
+        ..clear()
+        ..addAll(
+          _readStoredTracks(
+            preferences.getString(_recommendationCandidatesKey),
+          ).take(120),
+        );
 
       final encoded = preferences.getString(_playlistStorageKey);
       if (encoded != null) {
@@ -507,36 +634,80 @@ class PlayerController extends ChangeNotifier {
     }
 
     await _cleanupPartialDownloads();
-    try {
-      final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
-      if (remoteTracks.isNotEmpty) {
-        catalog = remoteTracks.map((item) => PlayerTrack(
-          title: item.title,
-          artist: item.artist,
-          album: item.album,
-          color: const Color(0xFF343943),
-          icon: Icons.music_note_rounded,
-          duration: Duration(seconds: item.durationSeconds),
-          imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
-          deezerId: item.id,
-          previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
-          deezerLink: item.link,
-          artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
-          deezerArtistId: item.artistId,
-          deezerAlbumId: item.albumId,
-          albumTrackCount: item.albumTrackCount,
-        )).toList(growable: false);
-        if (_currentTrack.title.isEmpty && catalog.isNotEmpty) {
-          _currentTrack = catalog.first;
-        }
-        _progress = 0;
-        _playQueue = List<PlayerTrack>.from(catalog);
-      }
-    } catch (_) {
-      // Keep the local library available when both API and provider are offline.
-    }
+    _refreshRecommendations();
     searchHistoryRevision.value++;
     notifyListeners();
+
+    // Catalog discovery is deliberately non-blocking: the local library and
+    // favorites are ready before the UI starts, even with no network.
+    unawaited(_loadCatalog());
+  }
+
+  Future<void> _loadCatalog() async {
+    try {
+      final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
+      if (remoteTracks.isEmpty) return;
+      catalog = remoteTracks.map((item) => PlayerTrack(
+        title: item.title,
+        artist: item.artist,
+        album: item.album,
+        color: const Color(0xFF343943),
+        icon: Icons.music_note_rounded,
+        duration: Duration(seconds: item.durationSeconds),
+        imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
+        deezerId: item.id,
+        previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
+        deezerLink: item.link,
+        artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
+        deezerArtistId: item.artistId,
+        deezerAlbumId: item.albumId,
+        albumTrackCount: item.albumTrackCount,
+      )).toList(growable: false);
+      if (_currentTrack.title.isEmpty && catalog.isNotEmpty) {
+        _currentTrack = catalog.first;
+      }
+      if (_playQueue.isEmpty) {
+        _playQueue = List<PlayerTrack>.from(catalog);
+      }
+      _refreshRecommendations();
+      notifyListeners();
+    } catch (_) {
+      // Cached candidates and the local library remain usable offline.
+    }
+  }
+
+  void _refreshRecommendations() {
+    final candidates = <String, PlayerTrack>{};
+    for (final track in [...catalog, ..._recommendationCandidates]) {
+      final key = track.deezerId?.toString() ??
+          '${track.title.toLowerCase()}|${track.artist.toLowerCase()}';
+      candidates.putIfAbsent(key, () => track);
+    }
+    final favorites = playlistById(favoritesPlaylistId)?.tracks ??
+        const <PlayerTrack>[];
+    _recommendations = MusicRecommendationEngine.recommend(
+      history: _recentlyPlayed,
+      favorites: favorites,
+      candidates: candidates.values,
+      limit: 24,
+    );
+  }
+
+  Future<void> _cacheRecommendationCandidates() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setString(
+        _recommendationCandidatesKey,
+        jsonEncode(
+          _recommendationCandidates
+              .take(120)
+              .map(_trackToJson)
+              .toList(growable: false),
+        ),
+      );
+    } catch (_) {
+      // Recommendations remain available for the current session.
+    }
   }
 
   Future<void> _cleanupPartialDownloads() async {
@@ -657,6 +828,7 @@ class PlayerController extends ChangeNotifier {
     final updated = [..._playlists];
     updated[index] = playlist.copyWith(tracks: [...playlist.tracks, track]);
     _playlists = updated;
+    if (playlistId == favoritesPlaylistId) _refreshRecommendations();
     notifyListeners();
     await _persistPlaylists();
     return true;
@@ -682,6 +854,7 @@ class PlayerController extends ChangeNotifier {
     final updatedPlaylists = [..._playlists];
     updatedPlaylists[index] = playlist.copyWith(tracks: updatedTracks);
     _playlists = updatedPlaylists;
+    if (playlistId == favoritesPlaylistId) _refreshRecommendations();
     notifyListeners();
     await _persistPlaylists();
     return addedCount;
@@ -701,6 +874,7 @@ class PlayerController extends ChangeNotifier {
       tracks: playlist.tracks.where((item) => !_sameTrack(item, track)),
     );
     _playlists = updated;
+    if (playlistId == favoritesPlaylistId) _refreshRecommendations();
     if (playlistId == downloadsPlaylistId && removed.localAudioPath != null) {
       try {
         final file = File(removed.localAudioPath!);
@@ -756,14 +930,35 @@ class PlayerController extends ChangeNotifier {
       final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
       if (request != _radioRequest || related.isEmpty || !_sameTrack(_currentTrack, track)) return;
       final mapped = related.map(_fromDeezer).toList(growable: false);
-      final seen = <String>{};
+      final seen = <String>{
+        for (final item in _recommendationCandidates)
+          item.deezerId?.toString() ??
+              '${item.title.toLowerCase()}|${item.artist.toLowerCase()}',
+      };
+      for (final item in mapped) {
+        final key = item.deezerId?.toString() ??
+            '${item.title.toLowerCase()}|${item.artist.toLowerCase()}';
+        if (!_sameTrack(item, track) && seen.add(key)) {
+          _recommendationCandidates.add(item);
+        }
+      }
+      if (_recommendationCandidates.length > 120) {
+        _recommendationCandidates.removeRange(
+          0,
+          _recommendationCandidates.length - 120,
+        );
+      }
+      final queueSeen = <String>{};
       _playQueue = [
         track,
         ...mapped.where((item) =>
             !_sameTrack(item, track) &&
-            seen.add(item.deezerId?.toString() ?? '${item.title}|${item.artist}')),
+            queueSeen.add(item.deezerId?.toString() ??
+                '${item.title}|${item.artist}')),
       ];
+      _refreshRecommendations();
       notifyListeners();
+      unawaited(_cacheRecommendationCandidates());
       unawaited(_prefetchNextTrack());
     } catch (_) {
       // Keep the chart queue as a fallback when Deezer Radio is unavailable.

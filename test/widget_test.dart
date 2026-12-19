@@ -99,6 +99,48 @@ void main() {
       ),
     ];
   });
+  test('local recommendations rank listened artists and exclude heard tracks', () {
+    const seed = PlayerTrack(
+      title: 'Cadillac',
+      artist: 'Morgenshtern',
+      album: 'Legendary',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 101,
+    );
+    const sameArtist = PlayerTrack(
+      title: 'El Problema',
+      artist: 'Morgenshtern',
+      album: 'Legendary',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 2, seconds: 50),
+      deezerId: 102,
+    );
+    const unrelated = PlayerTrack(
+      title: 'Classical Piano',
+      artist: 'Piano Artist',
+      album: 'Nocturnes',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 5),
+      deezerId: 104,
+    );
+
+    final results = MusicRecommendationEngine.recommend(
+      history: const [seed],
+      favorites: const [],
+      candidates: const [unrelated, sameArtist, seed],
+      limit: 10,
+    );
+
+    expect(results, hasLength(1));
+    expect(results.first.deezerId, 102);
+    expect(results.map((track) => track.deezerId), isNot(contains(101)));
+    expect(results.map((track) => track.deezerId), isNot(contains(104)));
+  });
+
   testWidgets('FlowLy opens on home and navigation changes tabs', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
 

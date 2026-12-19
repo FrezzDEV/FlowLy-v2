@@ -222,12 +222,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   }
 
   bool _isFavorite(Track track) =>
-      _player
-          .playlistById(PlayerController.favoritesPlaylistId)
-          ?.tracks
-          .any((item) =>
-              item.title == track.title && item.artist == track.artist) ??
-      false;
+      _player.isTrackFavorite(track.playerTrack);
 
   void _refreshLike() {
     final liked = _isFavorite(_track);
