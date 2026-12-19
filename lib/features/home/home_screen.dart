@@ -360,7 +360,7 @@ class HomeScreen extends StatelessWidget {
                                 height: 154,
                                 fit: BoxFit.cover,
                                 errorBuilder: (_, __, ___) =>
-                                    const FlowLySkeletonBlock(size: 154, radius: 16),
+                                    const FlowLyArtworkSkeleton(size: 154, radius: 16),
                               ),
                       ),
                       const SizedBox(height: 7),
