@@ -135,6 +135,9 @@ class PlayerController extends ChangeNotifier {
   int _radioRequest = 0;
   bool _refreshingStream = false;
   DateTime? _streamResolvedAt;
+  final Map<String, ({String path, DateTime cachedAt})> _prefetchedAudioFiles =
+      <String, ({String path, DateTime cachedAt})>{};
+  final Set<String> _prefetchingTracks = <String>{};
   List<LastFmTag> _currentTrackTags = const <LastFmTag>[];
   List<LastFmTrack> _lastFmSimilarTracks = const <LastFmTrack>[];
 
@@ -761,6 +764,7 @@ class PlayerController extends ChangeNotifier {
             seen.add(item.deezerId?.toString() ?? '${item.title}|${item.artist}')),
       ];
       notifyListeners();
+      unawaited(_prefetchNextTrack());
     } catch (_) {
       // Keep the chart queue as a fallback when Deezer Radio is unavailable.
     }
@@ -811,6 +815,151 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     await playTrack(_playQueue[nextIndex]);
+  }
+
+  String? _takePrefetchedAudioFile(PlayerTrack track) {
+    final cached = _prefetchedAudioFiles.remove(_downloadKey(track));
+    if (cached == null ||
+        DateTime.now().difference(cached.cachedAt) >
+            const Duration(minutes: 4)) {
+      if (cached != null) {
+        unawaited(() async {
+          try {
+            final file = File(cached.path);
+            if (await file.exists()) await file.delete();
+          } catch (_) {}
+        }());
+      }
+      return null;
+    }
+    _streamResolvedAt = DateTime.now();
+    return cached.path;
+  }
+
+  Future<void> _prefetchNextTrack() async {
+    if (!FlowLyApiService.instance.isConfigured || _playQueue.isEmpty) return;
+    final current = _currentTrack;
+    final currentIndex = _playQueue.indexWhere(
+      (item) => _sameTrack(item, current),
+    );
+    final nextIndex = currentIndex + 1;
+    if (currentIndex < 0 || nextIndex >= _playQueue.length) return;
+
+    final next = _playQueue[nextIndex];
+    if (next.deezerId == null || next.localAudioPath != null) return;
+    final downloaded = playlistById(downloadsPlaylistId)?.tracks.any(
+          (item) => _sameTrack(item, next) && item.localAudioPath != null,
+        ) ??
+        false;
+    if (downloaded) return;
+
+    final key = _downloadKey(next);
+    final cached = _prefetchedAudioFiles[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.cachedAt) <
+            const Duration(minutes: 4) &&
+        await File(cached.path).exists()) {
+      return;
+    }
+    if (!_prefetchingTracks.add(key)) return;
+
+    final client = http.Client();
+    File? partialFile;
+    var completed = false;
+    try {
+      // Resolve and buffer the next track into temporary cache, not the
+      // user's Downloads playlist. The file is promoted to the active player
+      // when the user advances to that track.
+      final videoId = await FlowLyApiService.instance
+          .resolveYouTubeVideoId(next.deezerId!);
+      if (!_sameTrack(_currentTrack, current)) return;
+      final stream =
+          await NewPipeStreamService.instance.resolveAudioStream(videoId);
+      if (!_sameTrack(_currentTrack, current)) return;
+
+      final temporaryRoot = await getTemporaryDirectory();
+      final cacheDirectory = Directory(
+        '${temporaryRoot.path}/flowly-prefetch',
+      );
+      await cacheDirectory.create(recursive: true);
+      final extension = stream.extension.replaceAll(
+        RegExp(r'[^a-zA-Z0-9]'),
+        '',
+      );
+      partialFile = File(
+        '${cacheDirectory.path}/$key.${extension.isEmpty ? 'audio' : extension}.part',
+      );
+      final request = http.Request('GET', Uri.parse(stream.url))
+        ..headers['Accept'] = '*/*'
+        ..headers['User-Agent'] = 'FlowLy/0.1.0 (Android)';
+      final response = await client.send(request);
+      if (response.statusCode != 200) {
+        throw HttpException('Prefetch HTTP ${response.statusCode}.');
+      }
+      const maxPrefetchBytes = 64 * 1024 * 1024;
+      final total = response.contentLength;
+      if (total != null && total > maxPrefetchBytes) return;
+
+      var received = 0;
+      final sink = partialFile.openWrite();
+      try {
+        await for (final chunk in response.stream.timeout(const Duration(seconds: 30))) {
+          if (!_sameTrack(_currentTrack, current)) return;
+          received += chunk.length;
+          if (received > maxPrefetchBytes) {
+            throw StateError('Prefetched audio exceeds the cache limit.');
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      if (total != null && received != total) {
+        throw HttpException('Prefetch was incomplete ($received of $total bytes).');
+      }
+      if (!_sameTrack(_currentTrack, current)) return;
+      final latestCurrentIndex = _playQueue.indexWhere(
+        (item) => _sameTrack(item, current),
+      );
+      if (latestCurrentIndex < 0 ||
+          latestCurrentIndex + 1 >= _playQueue.length ||
+          !_sameTrack(_playQueue[latestCurrentIndex + 1], next)) {
+        return;
+      }
+
+      final finalFile = File(
+        '${cacheDirectory.path}/$key.${extension.isEmpty ? 'audio' : extension}',
+      );
+      if (await finalFile.exists()) await finalFile.delete();
+      await partialFile.rename(finalFile.path);
+      partialFile = null;
+      _prefetchedAudioFiles[key] = (
+        path: finalFile.path,
+        cachedAt: DateTime.now(),
+      );
+      completed = true;
+
+      // Keep the cache bounded to the next track only.
+      for (final entry in _prefetchedAudioFiles.entries.toList()) {
+        if (entry.key == key) continue;
+        _prefetchedAudioFiles.remove(entry.key);
+        try {
+          final file = File(entry.value.path);
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Prefetch is opportunistic; normal playback remains the fallback.
+    } finally {
+      if (!completed && partialFile != null) {
+        try {
+          if (await partialFile.exists()) await partialFile.delete();
+        } catch (_) {}
+      }
+      client.close();
+      _prefetchingTracks.remove(key);
+    }
   }
 
   String _downloadKey(PlayerTrack track) =>
@@ -969,9 +1118,35 @@ class PlayerController extends ChangeNotifier {
       }
     }
 
-    if (track.deezerId != null && FlowLyApiService.instance.isConfigured) {
+    final prefetchedPath = _takePrefetchedAudioFile(track);
+    if (prefetchedPath != null && await File(prefetchedPath).exists()) {
       try {
-        final videoId = await FlowLyApiService.instance.resolveYouTubeVideoId(track.deezerId!);
+        await _applyAudioSource(
+          request,
+          () => _audioPlayer.setFilePath(prefetchedPath),
+        );
+        if (request != _audioRequest) return;
+        _isFullTrackSource = true;
+        _hasAudioSource = true;
+        _playbackError = null;
+        notifyListeners();
+        _audioPlayer.play().catchError((Object error) {
+          if (request != _audioRequest) return;
+          _playbackError = error.toString();
+          _isPlaying = false;
+          notifyListeners();
+        });
+        return;
+      } catch (_) {
+        // The temporary cache may have been evicted; resolve the stream again.
+      }
+    }
+
+    if (track.deezerId != null &&
+        FlowLyApiService.instance.isConfigured) {
+      try {
+        final videoId = await FlowLyApiService.instance
+            .resolveYouTubeVideoId(track.deezerId!);
         if (request != _audioRequest) return;
         url = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
         if (request != _audioRequest) return;
@@ -998,6 +1173,9 @@ class PlayerController extends ChangeNotifier {
       _hasAudioSource = true;
       _playbackError = null;
       notifyListeners();
+      // setUrl has completed: the active source is ready, so resolve the
+      // following track in the background without downloading it to storage.
+      unawaited(_prefetchNextTrack());
       _audioPlayer.play().catchError((Object error) {
         if (request != _audioRequest) return;
         _playbackError = error.toString();

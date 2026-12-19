@@ -49,7 +49,12 @@ class LastFmService {
 
   Future<Map<String, dynamic>?> _cachedApiSimilar(int? deezerId) async {
     if (_flowLyApiBase.trim().isEmpty || deezerId == null) return null;
-    return FlowLyApiService.instance.fetchSimilarData(deezerId);
+    try {
+      return await FlowLyApiService.instance.fetchSimilarData(deezerId);
+    } catch (_) {
+      // Keep Last.fm direct requests as a fallback when FlowLy API is unavailable.
+      return null;
+    }
   }
 
   Future<List<LastFmTrack>> similarTracks(
