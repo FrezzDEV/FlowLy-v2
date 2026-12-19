@@ -42,7 +42,7 @@ class HomeScreen extends StatelessWidget {
             sliver: SliverToBoxAdapter(child: _mixSection()),
           ),
           SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+            padding: const EdgeInsets.only(bottom: 28),
             sliver: SliverToBoxAdapter(child: _recentSection(context)),
           ),
         ],
@@ -225,7 +225,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _popularSection() {
-    final tracks = PlayerController.catalog.take(8).toList();
+    final tracks = PlayerController.instance.popularTracks;
     if (tracks.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
