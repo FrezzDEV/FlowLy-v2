@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
+import '../../core/data/lastfm/lastfm_service.dart';
 
 /// Demo-only playback state for the FlowLy UI. No audio engine is connected.
 class PlayerTrack {
@@ -111,6 +112,11 @@ class PlayerController extends ChangeNotifier {
   List<PlayerTrack> _playQueue = <PlayerTrack>[];
   bool _handlingCompletion = false;
   bool _radioRequestRunning = false;
+  List<LastFmTag> _currentTrackTags = const <LastFmTag>[];
+  List<LastFmTrack> _lastFmSimilarTracks = const <LastFmTrack>[];
+
+  List<LastFmTag> get currentTrackTags => List.unmodifiable(_currentTrackTags);
+  List<LastFmTrack> get lastFmSimilarTracks => List.unmodifiable(_lastFmSimilarTracks);
 
   List<PlayerTrack> get recommendations =>
       List<PlayerTrack>.unmodifiable(_playQueue);
@@ -653,6 +659,7 @@ class PlayerController extends ChangeNotifier {
     await _recordRecentlyPlayed(track);
     await _startPreview(track);
     unawaited(_loadTrackRecommendations(track));
+    unawaited(_loadLastFmMetadata(track));
   }
 
   Future<void> _loadTrackRecommendations(PlayerTrack track) async {
@@ -675,6 +682,22 @@ class PlayerController extends ChangeNotifier {
       // Keep the chart queue as a fallback when Deezer Radio is unavailable.
     } finally {
       _radioRequestRunning = false;
+    }
+  }
+
+  Future<void> _loadLastFmMetadata(PlayerTrack track) async {
+    if (!LastFmService.instance.isConfigured) return;
+    try {
+      final results = await Future.wait([
+        LastFmService.instance.trackTags(track.artist, track.title),
+        LastFmService.instance.similarTracks(track.artist, track.title),
+      ]);
+      if (!_sameTrack(_currentTrack, track)) return;
+      _currentTrackTags = results[0] as List<LastFmTag>;
+      _lastFmSimilarTracks = results[1] as List<LastFmTrack>;
+      notifyListeners();
+    } catch (_) {
+      // Last.fm metadata is optional; playback must remain unaffected.
     }
   }
 

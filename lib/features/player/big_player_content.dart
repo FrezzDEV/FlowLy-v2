@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/data/lyrics/lrclib_service.dart';
 import 'player_controller.dart';
 import 'vertical_track_label.dart';
 
@@ -64,6 +65,10 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   final Map<String, DateTime> _busyStartedAt = <String, DateTime>{};
   DlState _dl = DlState.idle;
   bool _reduceMotion = false;
+  TrackLyrics? _lyrics;
+  bool _lyricsLoading = false;
+  String? _lyricsError;
+  String _lyricsTrackId = '';
 
   PlayerController get _player => widget.player;
   double get _durationSeconds =>
@@ -80,6 +85,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   void initState() {
     super.initState();
     _track = _trackFor(_player.currentTrack);
+    unawaited(_loadLyrics());
     _t = _player.progress * _durationSeconds;
     _shown = _t;
     _shownPosition.value = _shown;
@@ -193,6 +199,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
         _del.value = 0;
       }
       _track = next;
+      _lyrics = null;
+      _lyricsError = null;
+      unawaited(_loadLyrics());
       _t = (_player.progress * _durationSeconds)
           .clamp(0.0, _durationSeconds).toDouble();
       _shown = _t;
@@ -418,6 +427,95 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     );
   }
 
+  Future<void> _loadLyrics() async {
+    final track = _track;
+    final requestId = track.id;
+    setState(() {
+      _lyricsLoading = true;
+      _lyricsTrackId = requestId;
+      _lyricsError = null;
+    });
+    try {
+      final result = await LrclibService.instance.fetch(
+        title: track.title,
+        artist: track.artist,
+        album: track.playerTrack.album,
+        duration: track.playerTrack.duration,
+      );
+      if (!mounted || _track.id != requestId) return;
+      setState(() {
+        _lyrics = result;
+        _lyricsLoading = false;
+      });
+    } catch (error) {
+      if (!mounted || _track.id != requestId) return;
+      setState(() {
+        _lyrics = null;
+        _lyricsLoading = false;
+        _lyricsError = error.toString();
+      });
+    }
+  }
+
+  void _showLyrics() {
+    final lyrics = _lyrics;
+    if (lyrics == null || !lyrics.hasLyrics) return;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF17191E),
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(sheetContext).size.height * .72,
+          child: Column(
+            children: [
+              const SizedBox(height: 14),
+              Container(width: 38, height: 4,
+                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4))),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('ТЕКСТ', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 4),
+                  Text('${_track.title} — ${_track.artist}', style: const TextStyle(color: Colors.white60, fontSize: 13)),
+                ]),
+              ),
+              Expanded(
+                child: lyrics.synced.isNotEmpty
+                  ? ValueListenableBuilder<double>(
+                      valueListenable: _shownPosition,
+                      builder: (context, seconds, _) {
+                        final active = lyrics.synced.lastIndexWhere((line) => line.time.inMilliseconds <= seconds * 1000);
+                        return ListView.builder(
+                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                          itemCount: lyrics.synced.length,
+                          itemBuilder: (context, index) => GestureDetector(
+                            onTap: () => _seek(lyrics.synced[index].time.inMilliseconds / (_durationSeconds * 1000)),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              child: Text(lyrics.synced[index].text,
+                                style: TextStyle(
+                                  color: index == active ? Colors.white : Colors.white54,
+                                  fontSize: index == active ? 21 : 18,
+                                  fontWeight: index == active ? FontWeight.w700 : FontWeight.w500,
+                                )),
+                            ),
+                          ),
+                        );
+                      },
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                      child: Text(lyrics.plain ?? '', style: const TextStyle(color: Colors.white, fontSize: 18, height: 1.7)),
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   void _seek(double value) {
     _t = (value * _durationSeconds).clamp(0.0, _durationSeconds).toDouble();
     _shown = _t;
@@ -569,6 +667,30 @@ class _BigPlayerContentState extends State<BigPlayerContent>
             ),
           ),
           const SizedBox(height: 28),
+          const SizedBox(height: 16),
+          Center(
+            child: Semantics(
+              button: _lyrics != null,
+              enabled: _lyrics != null,
+              label: 'Текст песни',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _lyrics == null ? null : _showLyrics,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  child: Text(
+                    'ТЕКСТ',
+                    style: TextStyle(
+                      color: _lyrics != null ? Colors.white : Colors.white38,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
