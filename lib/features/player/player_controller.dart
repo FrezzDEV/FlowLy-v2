@@ -427,7 +427,10 @@ class PlayerController extends ChangeNotifier {
       albumTrackCount: intValue(raw['albumTrackCount']),
       localAudioPath: raw['localAudioPath']?.toString(),
       recommendationAffinity: raw['recommendationAffinity'] is num
-          ? (raw['recommendationAffinity'] as num).toDouble().clamp(0.0, 1.0)
+          ? (raw['recommendationAffinity'] as num)
+              .toDouble()
+              .clamp(0.0, 1.0)
+              .toDouble()
           : 0,
     );
   }
