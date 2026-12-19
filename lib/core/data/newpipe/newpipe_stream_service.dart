@@ -14,7 +14,7 @@ class NewPipeStreamService {
     final url = result?['url']?.toString();
     final uri = url == null ? null : Uri.tryParse(url);
     if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
-      throw const PlatformException(
+      throw PlatformException(
         code: 'INVALID_STREAM_URL',
         message: 'NewPipe Extractor returned an invalid HTTPS audio URL.',
       );
