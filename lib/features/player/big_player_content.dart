@@ -61,7 +61,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   late Track _track;
   final Map<String, bool> _likes = <String, bool>{};
   final Set<String> _downloaded = <String>{};
-  final Map<String, Timer> _busy = <String, Timer>{};
+  final Set<String> _busy = <String>{};
   final Map<String, DateTime> _busyStartedAt = <String, DateTime>{};
   DlState _dl = DlState.idle;
   bool _reduceMotion = false;
@@ -256,7 +256,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     final before = Set<String>.from(_downloaded);
     _downloaded.addAll(fromLibrary);
     _downloaded.removeWhere(
-      (title) => !fromLibrary.contains(title) && !_busy.containsKey(title),
+      (title) => !fromLibrary.contains(title) && !_busy.contains(title),
     );
     return before.length != _downloaded.length ||
         !before.containsAll(_downloaded);
@@ -334,34 +334,46 @@ class _BigPlayerContentState extends State<BigPlayerContent>
 
   void _startDownload() {
     final title = _track.title;
-    if (_busy.containsKey(title)) return;
+    if (_busy.contains(title)) return;
     final target = _track;
+    _busy.add(title);
     _busyStartedAt[title] = DateTime.now();
     setState(() => _dl = DlState.busy);
     _arrowController.forward();
     _doneController.reverse();
-    _ring.forward(from: 0);
-    final delay = _reduceMotion ? Duration.zero : _downloadDuration;
-    _busy[title] = Timer(delay, () {
-      _busy.remove(title);
-      _busyStartedAt.remove(title);
-      _downloaded.add(title);
-      unawaited(_player.addTrackToPlaylist(
-        PlayerController.downloadsPlaylistId,
-        target.playerTrack,
-      ));
-      if (!mounted || _track.title != title) return;
-      setState(() => _dl = DlState.done);
-      _ring.stop();
-      _ring.value = 1;
-      _arrowController.forward();
-      _doneController.forward();
-    });
+    _ring.repeat();
+    unawaited(() async {
+      try {
+        await _player.downloadTrack(target.playerTrack);
+        _busy.remove(title);
+        _busyStartedAt.remove(title);
+        _downloaded.add(title);
+        if (!mounted || _track.title != title) return;
+        setState(() => _dl = DlState.done);
+        _ring.stop();
+        _ring.value = 1;
+        _arrowController.forward();
+        _doneController.forward();
+      } catch (error) {
+        _busy.remove(title);
+        _busyStartedAt.remove(title);
+        _ring.stop();
+        _ring.value = 0;
+        if (!mounted) return;
+        if (_track.title == title) setState(() => _dl = DlState.idle);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Не удалось скачать трек: $error')),
+        );
+        _arrowController.reverse();
+        _doneController.reverse();
+      }
+    }());
   }
 
   void _cancelDownload() {
     final title = _track.title;
-    _busy.remove(title)?.cancel();
+    _busy.remove(title);
+    unawaited(_player.cancelDownload(_track.playerTrack));
     _busyStartedAt.remove(title);
     _ring.stop();
     _ring.value = 0;
