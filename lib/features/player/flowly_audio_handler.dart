@@ -43,19 +43,19 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
   void _syncFromController() {
     final track = _controller.currentTrack;
     if (track.title.isEmpty) {
-      if (_lastMediaId != null) {
+      if (_lastMediaId != null || _lastIsPlaying != false) {
         _lastMediaId = null;
         mediaItem.add(null);
+        playbackState.add(const PlaybackState(
+          controls: <MediaControl>[],
+          processingState: AudioProcessingState.idle,
+          playing: false,
+        ));
+        _lastIsPlaying = false;
+        _lastIsFavorite = false;
+        _lastPositionSeconds = 0;
+        _lastDurationSeconds = 0;
       }
-      playbackState.add(const PlaybackState(
-        controls: <MediaControl>[],
-        processingState: AudioProcessingState.idle,
-        playing: false,
-      ));
-      _lastIsPlaying = false;
-      _lastIsFavorite = false;
-      _lastPositionSeconds = 0;
-      _lastDurationSeconds = 0;
       return;
     }
 
@@ -65,7 +65,8 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
     final playing = _controller.shouldKeepAudioServiceForeground;
     final favorite = _controller.isFavorite;
 
-    if (_lastMediaId != id || _lastDurationSeconds != duration.inSeconds) {
+    final mediaChanged = _lastMediaId != id;
+    if (mediaChanged || _lastDurationSeconds != duration.inSeconds) {
       _lastMediaId = id;
       _lastDurationSeconds = duration.inSeconds;
       final artwork = track.imageUrl;
@@ -84,7 +85,7 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
     final stateChanged = _lastIsPlaying != playing ||
         _lastIsFavorite != favorite ||
         (_lastPositionSeconds - positionSeconds).abs() >= 1 ||
-        _lastMediaId != id;
+        mediaChanged;
     if (!stateChanged) return;
     _lastIsPlaying = playing;
     _lastIsFavorite = favorite;
@@ -92,9 +93,21 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
 
     playbackState.add(PlaybackState(
       controls: <MediaControl>[
-        MediaControl.skipToPrevious,
-        playing ? MediaControl.pause : MediaControl.play,
-        MediaControl.skipToNext,
+        const MediaControl(
+          androidIcon: 'drawable/ic_flowly_previous',
+          label: 'Предыдущий трек',
+          action: MediaAction.skipToPrevious,
+        ),
+        MediaControl(
+          androidIcon: playing ? 'drawable/ic_flowly_pause' : 'drawable/ic_flowly_play',
+          label: playing ? 'Пауза' : 'Воспроизвести',
+          action: playing ? MediaAction.pause : MediaAction.play,
+        ),
+        const MediaControl(
+          androidIcon: 'drawable/ic_flowly_next',
+          label: 'Следующий трек',
+          action: MediaAction.skipToNext,
+        ),
         MediaControl.custom(
           androidIcon: favorite
               ? 'drawable/ic_flowly_favorite'
@@ -192,9 +205,7 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
-  @override
   void dispose() {
     _controller.removeListener(_syncFromController);
-    super.dispose();
   }
 }
