@@ -1,0 +1,46 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// Thin client for the FlowLy API. The API returns YouTube IDs, never audio URLs.
+class FlowLyApiService {
+  FlowLyApiService._();
+  static final instance = FlowLyApiService._();
+
+  static const baseUrl = String.fromEnvironment('FLOWLY_API_BASE_URL');
+  bool get isConfigured => baseUrl.trim().isNotEmpty;
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final base = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+    return Uri.parse('$base/api/v1$path').replace(queryParameters: query);
+  }
+
+  Future<String> resolveYouTubeVideoId(int deezerId) async {
+    if (!isConfigured) {
+      throw StateError('FLOWLY_API_BASE_URL is not configured');
+    }
+    final response = await http.get(_uri('/track/$deezerId/stream'))
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException(
+        'FlowLy API HTTP ${response.statusCode}: ${response.body}',
+      );
+    }
+    final data = jsonDecode(response.body);
+    if (data is! Map<String, dynamic>) {
+      throw const FlowLyApiException('Invalid stream-ID response');
+    }
+    final videoId = data['yt_video_id']?.toString();
+    if (videoId == null || !RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(videoId)) {
+      throw const FlowLyApiException('API did not return a valid yt_video_id');
+    }
+    return videoId;
+  }
+}
+
+class FlowLyApiException implements Exception {
+  const FlowLyApiException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}

@@ -53,3 +53,10 @@ test/widget_test.dart
 - Dark theme, responsive 3×3 quick-access grid, horizontally scrolling popular tracks and mixes, recent track list with context menus.
 - Four working bottom tabs: Home, Search, Library, Profile.
 - Playback, catalogue search and settings actions are deliberately placeholders until the UI is approved.
+
+
+## Music source architecture
+
+The Android player can resolve full-length YouTube audio locally through NewPipe Extractor after the FlowLy API returns a cached `yt_video_id`. The API base URL is injected at build time with the GitHub Actions repository variable `FLOWLY_API_BASE_URL`. If it is not configured, the app keeps the Deezer preview fallback. The API returns IDs and metadata only; audio URLs and audio bytes are resolved and consumed on the Android device.
+
+NewPipe Extractor is distributed under GPL-3.0-or-later. See `THIRD_PARTY_NOTICES.md` before distributing builds.

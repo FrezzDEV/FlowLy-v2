@@ -69,7 +69,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
 
   PlayerController get _player => widget.player;
   double get _durationSeconds =>
-      math.max(1.0, _track.playerTrack.playbackDuration.inMilliseconds / 1000.0);
+      math.max(1.0, _player.currentPlaybackDuration.inMilliseconds / 1000.0);
 
   Track _trackFor(PlayerTrack source) => Track(
         source.title,
@@ -428,6 +428,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     final requestId = track.id;
     try {
       final result = await LrclibService.instance.fetch(
+        deezerId: track.playerTrack.deezerId,
         title: track.title,
         artist: track.artist,
         album: track.playerTrack.album,

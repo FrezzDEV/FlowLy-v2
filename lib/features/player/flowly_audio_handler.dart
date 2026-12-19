@@ -30,7 +30,7 @@ class FlowLyAudioHandler extends BaseAudioHandler {
         title: track.title,
         artist: track.artist,
         album: track.album,
-        duration: track.playbackDuration,
+        duration: _player.currentPlaybackDuration,
         artUri: artwork == null || artwork.isEmpty ? null : Uri.tryParse(artwork),
       ));
     }
@@ -79,7 +79,7 @@ class FlowLyAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> seek(Duration position) async {
-    final duration = _player.currentTrack.playbackDuration;
+    final duration = _player.currentPlaybackDuration;
     if (duration.inMilliseconds <= 0) return;
     _player.seek(
       (position.inMilliseconds / duration.inMilliseconds)

@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
+import '../../core/data/api/flowly_api_service.dart';
+import '../../core/data/newpipe/newpipe_stream_service.dart';
 import '../../core/data/lastfm/lastfm_service.dart';
 
 /// Controls FlowLy playback, the active queue, and the local music library.
@@ -103,6 +105,7 @@ class PlayerController extends ChangeNotifier {
   double _progress = 0;
   bool _initialized = false;
   bool _hasAudioSource = false;
+  bool _isFullTrackSource = false;
   int _audioRequest = 0;
   String? _playbackError;
   final AudioPlayer _audioPlayer = AudioPlayer();
@@ -141,7 +144,7 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
     });
     _audioPlayer.positionStream.listen((position) {
-      final duration = _audioPlayer.duration ?? _currentTrack.playbackDuration;
+      final duration = _audioPlayer.duration ?? currentPlaybackDuration;
       if (duration.inMilliseconds > 0) {
         _progress = (position.inMilliseconds / duration.inMilliseconds)
             .clamp(0.0, 1.0).toDouble();
@@ -160,6 +163,7 @@ class PlayerController extends ChangeNotifier {
         (track) => _sameTrack(track, _currentTrack),
       ) ?? false;
   double get progress => _progress;
+  Duration get currentPlaybackDuration => _isFullTrackSource ? _currentTrack.duration : _currentTrack.playbackDuration;
   String? get playbackError => _playbackError;
   List<MusicPlaylist> get playlists =>
       List<MusicPlaylist>.unmodifiable(_playlists);
@@ -634,7 +638,7 @@ class PlayerController extends ChangeNotifier {
 
   Duration get position => Duration(
         milliseconds:
-            (_currentTrack.playbackDuration.inMilliseconds * _progress).round(),
+            (currentPlaybackDuration.inMilliseconds * _progress).round(),
       );
 
   Future<void> playTrack(PlayerTrack track) async {
@@ -654,6 +658,7 @@ class PlayerController extends ChangeNotifier {
     _progress = 0;
     _isPlaying = false;
     _hasAudioSource = false;
+    _isFullTrackSource = false;
     _playbackError = null;
     notifyListeners();
     await _recordRecentlyPlayed(track);
@@ -689,8 +694,8 @@ class PlayerController extends ChangeNotifier {
     if (!LastFmService.instance.isConfigured) return;
     try {
       final results = await Future.wait([
-        LastFmService.instance.trackTags(track.artist, track.title),
-        LastFmService.instance.similarTracks(track.artist, track.title),
+        LastFmService.instance.trackTags(track.artist, track.title, deezerId: track.deezerId),
+        LastFmService.instance.similarTracks(track.artist, track.title, deezerId: track.deezerId),
       ]);
       if (!_sameTrack(_currentTrack, track)) return;
       _currentTrackTags = results[0] as List<LastFmTag>;
@@ -733,10 +738,24 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _startPreview(PlayerTrack track) async {
-    final url = track.previewUrl;
     final request = ++_audioRequest;
+    String? url;
+    var fullTrack = false;
+
+    if (track.deezerId != null && FlowLyApiService.instance.isConfigured) {
+      try {
+        final videoId = await FlowLyApiService.instance.resolveYouTubeVideoId(track.deezerId!);
+        if (request != _audioRequest) return;
+        url = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
+        fullTrack = true;
+      } catch (_) {
+        // Keep the short Deezer preview as a fallback if API or extraction is unavailable.
+      }
+    }
+
+    url ??= track.previewUrl;
     if (url == null || url.isEmpty) {
-      _playbackError = 'Для этого трека Deezer не предоставил preview.';
+      _playbackError = 'Не удалось получить аудиопоток для этого трека.';
       _isPlaying = false;
       notifyListeners();
       return;
@@ -744,6 +763,7 @@ class PlayerController extends ChangeNotifier {
     try {
       await _audioPlayer.setUrl(url);
       if (request != _audioRequest) return;
+      _isFullTrackSource = fullTrack;
       _hasAudioSource = true;
       _playbackError = null;
       notifyListeners();
@@ -756,6 +776,7 @@ class PlayerController extends ChangeNotifier {
     } catch (error) {
       if (request != _audioRequest) return;
       _hasAudioSource = false;
+      _isFullTrackSource = false;
       _isPlaying = false;
       _playbackError = error.toString();
       notifyListeners();
