@@ -66,9 +66,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   DlState _dl = DlState.idle;
   bool _reduceMotion = false;
   TrackLyrics? _lyrics;
-  bool _lyricsLoading = false;
-  String? _lyricsError;
-  String _lyricsTrackId = '';
 
   PlayerController get _player => widget.player;
   double get _durationSeconds =>
@@ -200,7 +197,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
       }
       _track = next;
       _lyrics = null;
-      _lyricsError = null;
       unawaited(_loadLyrics());
       _t = (_player.progress * _durationSeconds)
           .clamp(0.0, _durationSeconds).toDouble();
@@ -430,11 +426,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   Future<void> _loadLyrics() async {
     final track = _track;
     final requestId = track.id;
-    setState(() {
-      _lyricsLoading = true;
-      _lyricsTrackId = requestId;
-      _lyricsError = null;
-    });
     try {
       final result = await LrclibService.instance.fetch(
         title: track.title,
@@ -443,17 +434,10 @@ class _BigPlayerContentState extends State<BigPlayerContent>
         duration: track.playerTrack.duration,
       );
       if (!mounted || _track.id != requestId) return;
-      setState(() {
-        _lyrics = result;
-        _lyricsLoading = false;
-      });
-    } catch (error) {
+      setState(() => _lyrics = result);
+    } catch (_) {
       if (!mounted || _track.id != requestId) return;
-      setState(() {
-        _lyrics = null;
-        _lyricsLoading = false;
-        _lyricsError = error.toString();
-      });
+      setState(() => _lyrics = null);
     }
   }
 

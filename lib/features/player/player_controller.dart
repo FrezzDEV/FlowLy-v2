@@ -8,7 +8,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../../core/data/lastfm/lastfm_service.dart';
 
-/// Demo-only playback state for the FlowLy UI. No audio engine is connected.
+/// Controls FlowLy playback, the active queue, and the local music library.
 class PlayerTrack {
   const PlayerTrack({
     required this.title,
@@ -758,6 +758,17 @@ class PlayerController extends ChangeNotifier {
       _hasAudioSource = false;
       _isPlaying = false;
       _playbackError = error.toString();
+      notifyListeners();
+    }
+  }
+
+  Future<void> pausePlayback() async {
+    if (!_isPlaying) return;
+    try {
+      await _audioPlayer.pause();
+    } catch (error) {
+      _playbackError = error.toString();
+      _isPlaying = false;
       notifyListeners();
     }
   }

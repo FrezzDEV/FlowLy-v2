@@ -24,8 +24,43 @@ jobs:
         run: flutter --version
       - name: Generate Android platform scaffold
         run: flutter create --platforms=android --project-name flowly --org com.frezzdev .
-      - name: Set Android app display name
-        run: sed -i 's/android:label="flowly"/android:label="FlowLy"/' android/app/src/main/AndroidManifest.xml
+      - name: Configure Android media playback
+        run: |
+          sed -i 's/android:label="flowly"/android:label="FlowLy"/' android/app/src/main/AndroidManifest.xml
+          sed -i 's/import io.flutter.embedding.android.FlutterActivity/import com.ryanheise.audioservice.AudioServiceActivity/; s/class MainActivity : FlutterActivity()/class MainActivity : AudioServiceActivity()/' android/app/src/main/kotlin/com/frezzdev/flowly/MainActivity.kt
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest.read_text()
+          permissions = (
+              '    <uses-permission android:name="android.permission.WAKE_LOCK" />\\n'
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\\n'
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\\n'
+          )
+          content = content.replace("<application", permissions + "    <application", 1)
+          manifest.write_text(content)
+          PY
+          mkdir -p android/app/src/main/res/drawable android/app/src/main/res/raw
+          cat > android/app/src/main/res/drawable/ic_favorite_filled.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#FFFFFFFF"
+                  android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54z" />
+          </vector>
+          EOF
+          cat > android/app/src/main/res/drawable/ic_favorite_outline.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp" android:height="24dp"
+              android:viewportWidth="24" android:viewportHeight="24">
+              <path android:fillColor="#00000000" android:strokeColor="#FFFFFFFF"
+                  android:strokeWidth="1.8" android:pathData="M16.5,3c-1.74,0 -3.41,0.81 -4.5,2.09C10.91,3.81 9.24,3 7.5,3 4.42,3 2,5.42 2,8.5c0,3.78 3.4,6.86 8.55,11.54L12,21.35l1.45,-1.32C18.6,15.36 22,12.28 22,8.5 22,5.42 19.58,3 16.5,3z" />
+          </vector>
+          EOF
+          cat > android/app/src/main/res/raw/keep.xml <<'EOF'
+          <resources xmlns:tools="http://schemas.android.com/tools"
+              tools:keep="@drawable/ic_favorite_filled,@drawable/ic_favorite_outline" />
+          EOF
       - name: Allow Deezer network requests
         run: |
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' android/app/src/main/AndroidManifest.xml
