@@ -2,126 +2,172 @@ import 'package:audio_service/audio_service.dart';
 
 import 'player_controller.dart';
 
-/// Exposes FlowLy's existing player through Android's media session.
-class FlowLyAudioHandler extends BaseAudioHandler {
-  FlowLyAudioHandler(this._player) {
-    _player.addListener(_publishState);
-    _publishState();
+late FlowLyAudioHandler flowLyAudioHandler;
+
+/// Initialize the Android media session once, after the local player state
+/// and library have been restored.
+Future<void> initFlowLyAudioService() async {
+  flowLyAudioHandler = await AudioService.init<FlowLyAudioHandler>(
+    builder: () => FlowLyAudioHandler(PlayerController.instance),
+    config: const AudioServiceConfig(
+      androidNotificationChannelId: 'com.frezzdev.flowly.channel.audio',
+      androidNotificationChannelName: 'Воспроизведение FlowLy',
+      androidNotificationChannelDescription:
+          'Управление текущим треком из шторки уведомлений',
+      androidNotificationOngoing: true,
+      androidStopForegroundOnPause: true,
+      androidShowNotificationBadge: false,
+      androidNotificationIcon: 'drawable/ic_stat_flowly',
+    ),
+  );
+}
+
+class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
+  FlowLyAudioHandler(this._controller) {
+    _controller.addListener(_syncFromController);
+    _syncFromController();
   }
 
-  final PlayerController _player;
-  String? _publishedTrackId;
-  Duration? _publishedDuration;
-  Duration? _lastPublishedPosition;
-  bool? _lastPublishedPlaying;
-  bool? _lastPublishedFavorite;
-  String? _lastPlaybackTrackId;
+  static const String actionToggleFavorite = 'toggle_favorite';
 
-  void _publishState() {
-    final track = _player.currentTrack;
-    final trackId =
-        track.deezerId?.toString() ?? '${track.title}|${track.artist}';
+  final PlayerController _controller;
+  String? _lastMediaId;
+  bool? _lastIsPlaying;
+  bool? _lastIsFavorite;
+  int _lastPositionSeconds = -1;
+  int _lastDurationSeconds = -1;
 
+  String _trackId(PlayerTrack track) =>
+      track.deezerId?.toString() ?? '${track.title}|${track.artist}';
+
+  void _syncFromController() {
+    final track = _controller.currentTrack;
     if (track.title.isEmpty) {
-      if (_publishedTrackId != null) {
-        _publishedTrackId = null;
+      if (_lastMediaId != null) {
+        _lastMediaId = null;
         mediaItem.add(null);
       }
-    } else if (_publishedTrackId != trackId ||
-        _publishedDuration != _player.currentPlaybackDuration) {
-      _publishedTrackId = trackId;
-      _publishedDuration = _player.currentPlaybackDuration;
+      playbackState.add(const PlaybackState(
+        controls: <MediaControl>[],
+        processingState: AudioProcessingState.idle,
+        playing: false,
+      ));
+      _lastIsPlaying = false;
+      _lastIsFavorite = false;
+      _lastPositionSeconds = 0;
+      _lastDurationSeconds = 0;
+      return;
+    }
+
+    final id = _trackId(track);
+    final duration = _controller.currentPlaybackDuration;
+    final position = _controller.position;
+    final playing = _controller.shouldKeepAudioServiceForeground;
+    final favorite = _controller.isFavorite;
+
+    if (_lastMediaId != id || _lastDurationSeconds != duration.inSeconds) {
+      _lastMediaId = id;
+      _lastDurationSeconds = duration.inSeconds;
       final artwork = track.imageUrl;
       mediaItem.add(MediaItem(
-        id: trackId,
+        id: id,
         title: track.title,
         artist: track.artist,
-        album: track.album,
-        duration: _player.currentPlaybackDuration,
+        album: track.album.isNotEmpty ? track.album : 'FlowLy',
+        duration: duration > Duration.zero ? duration : null,
         artUri: artwork == null || artwork.isEmpty ? null : Uri.tryParse(artwork),
+        extras: <String, dynamic>{'isFavorite': favorite},
       ));
     }
 
-    final favorite = _player.isFavorite;
-    final servicePlaying = _player.shouldKeepAudioServiceForeground;
-    final position = _player.position;
-    final positionChanged = _lastPublishedPosition == null ||
-        (position - _lastPublishedPosition!).inMilliseconds.abs() >= 1000;
-    final stateChanged = _lastPlaybackTrackId != trackId ||
-        _lastPublishedPlaying != servicePlaying ||
-        _lastPublishedFavorite != favorite;
-    if (!stateChanged && !positionChanged) return;
-    _lastPlaybackTrackId = trackId;
-    _lastPublishedPlaying = servicePlaying;
-    _lastPublishedFavorite = favorite;
-    _lastPublishedPosition = position;
+    final positionSeconds = position.inSeconds;
+    final stateChanged = _lastIsPlaying != playing ||
+        _lastIsFavorite != favorite ||
+        (_lastPositionSeconds - positionSeconds).abs() >= 1 ||
+        _lastMediaId != id;
+    if (!stateChanged) return;
+    _lastIsPlaying = playing;
+    _lastIsFavorite = favorite;
+    _lastPositionSeconds = positionSeconds;
 
     playbackState.add(PlaybackState(
       controls: <MediaControl>[
-        const MediaControl(
-          androidIcon: 'drawable/ic_flowly_previous',
-          label: 'Предыдущий трек',
-          action: MediaAction.skipToPrevious,
-        ),
-        MediaControl(
-          androidIcon: servicePlaying
-              ? 'drawable/ic_flowly_pause'
-              : 'drawable/ic_flowly_play',
-          label: servicePlaying ? 'Пауза' : 'Воспроизвести',
-          action: servicePlaying ? MediaAction.pause : MediaAction.play,
-        ),
-        const MediaControl(
-          androidIcon: 'drawable/ic_flowly_next',
-          label: 'Следующий трек',
-          action: MediaAction.skipToNext,
-        ),
+        MediaControl.skipToPrevious,
+        playing ? MediaControl.pause : MediaControl.play,
+        MediaControl.skipToNext,
         MediaControl.custom(
           androidIcon: favorite
               ? 'drawable/ic_flowly_favorite'
               : 'drawable/ic_flowly_favorite_border',
-          label: favorite ? 'Убрать из избранного' : 'В избранное',
-          name: 'favorite',
+          label: favorite ? 'Убрать из избранного' : 'Нравится',
+          name: actionToggleFavorite,
+          extras: <String, dynamic>{'isFavorite': favorite},
         ),
       ],
+      systemActions: const <MediaAction>{
+        MediaAction.play,
+        MediaAction.pause,
+        MediaAction.playPause,
+        MediaAction.skipToPrevious,
+        MediaAction.skipToNext,
+        MediaAction.seek,
+        MediaAction.seekForward,
+        MediaAction.seekBackward,
+        MediaAction.stop,
+      },
       androidCompactActionIndices: const <int>[0, 1, 2],
-      systemActions: const <MediaAction>{MediaAction.seek},
-      processingState: track.title.isEmpty
-          ? AudioProcessingState.idle
-          : AudioProcessingState.ready,
-      playing: servicePlaying,
-      updatePosition: position,
-      bufferedPosition: position,
-      speed: 1.0,
+      processingState: AudioProcessingState.ready,
+      playing: playing,
+      updatePosition: position > duration && duration > Duration.zero
+          ? duration
+          : position,
+      bufferedPosition: duration,
+      speed: playing ? 1.0 : 0.0,
     ));
   }
 
   @override
   Future<void> play() async {
-    if (!_player.shouldKeepAudioServiceForeground) await _player.togglePlay();
+    if (!_controller.shouldKeepAudioServiceForeground) {
+      await _controller.togglePlay();
+    }
+    _syncFromController();
   }
 
   @override
-  Future<void> pause() => _player.pausePlayback();
+  Future<void> pause() async {
+    await _controller.pausePlayback();
+    _syncFromController();
+  }
 
   @override
   Future<void> skipToNext() async {
-    _player.next();
+    _controller.next();
+    _syncFromController();
   }
 
   @override
   Future<void> skipToPrevious() async {
-    _player.previous();
+    _controller.previous();
+    _syncFromController();
   }
 
   @override
   Future<void> seek(Duration position) async {
-    final duration = _player.currentPlaybackDuration;
+    final duration = _controller.currentPlaybackDuration;
     if (duration.inMilliseconds <= 0) return;
-    _player.seek(
+    _controller.seek(
       (position.inMilliseconds / duration.inMilliseconds)
           .clamp(0.0, 1.0)
           .toDouble(),
     );
+    _syncFromController();
+  }
+
+  @override
+  Future<void> stop() async {
+    await _controller.pausePlayback();
+    await super.stop();
   }
 
   @override
@@ -129,19 +175,26 @@ class FlowLyAudioHandler extends BaseAudioHandler {
     String name, [
     Map<String, dynamic>? extras,
   ]) async {
-    if (name == 'favorite') {
-      _player.toggleFavorite();
+    if (name == actionToggleFavorite) {
+      _controller.toggleFavorite();
+      _syncFromController();
+      return <String, dynamic>{'isFavorite': _controller.isFavorite};
     }
-    return null;
+    return super.customAction(name, extras);
   }
 
   @override
-  Future<void> stop() async {
-    await _player.pausePlayback();
-    await super.stop();
+  Future<void> onTaskRemoved() async {
+    if (!_controller.shouldKeepAudioServiceForeground) {
+      await stop();
+    } else {
+      await super.onTaskRemoved();
+    }
   }
 
+  @override
   void dispose() {
-    _player.removeListener(_publishState);
+    _controller.removeListener(_syncFromController);
+    super.dispose();
   }
 }
