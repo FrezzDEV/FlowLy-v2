@@ -13,7 +13,6 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.frezzdev.flowly.audio',
       androidNotificationChannelName: 'FlowLy — воспроизведение',
       androidNotificationChannelDescription: 'Управление воспроизведением музыки',
-      androidNotificationOngoing: true,
       androidStopForegroundOnPause: false,
     ),
   );
