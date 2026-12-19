@@ -11,6 +11,7 @@ class FlowLyAudioHandler extends BaseAudioHandler {
 
   final PlayerController _player;
   String? _publishedTrackId;
+  Duration? _publishedDuration;
 
   void _publishState() {
     final track = _player.currentTrack;
@@ -22,8 +23,10 @@ class FlowLyAudioHandler extends BaseAudioHandler {
         _publishedTrackId = null;
         mediaItem.add(null);
       }
-    } else if (_publishedTrackId != trackId) {
+    } else if (_publishedTrackId != trackId ||
+        _publishedDuration != _player.currentPlaybackDuration) {
       _publishedTrackId = trackId;
+      _publishedDuration = _player.currentPlaybackDuration;
       final artwork = track.imageUrl;
       mediaItem.add(MediaItem(
         id: trackId,
@@ -62,7 +65,9 @@ class FlowLyAudioHandler extends BaseAudioHandler {
   }
 
   @override
-  Future<void> play() => _player.togglePlay();
+  Future<void> play() async {
+    if (!_player.isPlaying) await _player.togglePlay();
+  }
 
   @override
   Future<void> pause() => _player.pausePlayback();
