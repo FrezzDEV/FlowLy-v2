@@ -152,6 +152,35 @@ void main() {
     expect(results.map((track) => track.deezerId), isNot(contains(104)));
   });
 
+  test('cold start recommendations use the local catalog', () {
+    const first = PlayerTrack(
+      title: 'Track One',
+      artist: 'Artist One',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 201,
+    );
+    const second = PlayerTrack(
+      title: 'Track Two',
+      artist: 'Artist Two',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 4),
+      deezerId: 202,
+    );
+
+    final results = MusicRecommendationEngine.recommend(
+      history: const [],
+      favorites: const [],
+      candidates: const [first, second],
+      limit: 1,
+    );
+
+    expect(results, hasLength(1));
+    expect(results.first.deezerId, 201);
+  });
+
   testWidgets('FlowLy opens on home and navigation changes tabs', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
 
