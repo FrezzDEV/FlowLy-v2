@@ -63,14 +63,34 @@ class CatalogCollectionScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                child: Center(
-                  child: Icon(
-                    tracks.isNotEmpty && tracks.first.artist == title
-                        ? Icons.person_rounded
-                        : Icons.album_rounded,
-                    size: 72,
-                    color: Colors.white70,
-                  ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (tracks.isNotEmpty && tracks.first.imageUrl != null)
+                      Image.network(
+                        tracks.first.imageUrl!,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x22000000), Color(0x99000000)],
+                        ),
+                      ),
+                    ),
+                    Center(
+                      child: Icon(
+                        tracks.isNotEmpty && tracks.first.artist == title
+                            ? Icons.person_rounded
+                            : Icons.album_rounded,
+                        size: 72,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -92,10 +112,19 @@ class CatalogCollectionScreen extends StatelessWidget {
               return RevealStagger(
                 index: index,
                 child: ListTile(
-                  leading: const FlowLyArtworkSkeleton(
-                    size: 48,
-                    radius: 11,
-                  ),
+                  leading: track.imageUrl == null
+                      ? const FlowLyArtworkSkeleton(size: 48, radius: 11)
+                      : ClipRRect(
+                          borderRadius: BorderRadius.circular(11),
+                          child: Image.network(
+                            track.imageUrl!,
+                            width: 48,
+                            height: 48,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const FlowLyArtworkSkeleton(size: 48, radius: 11),
+                          ),
+                        ),
                   title: Text(track.title),
                   subtitle: Text(track.artist),
                   trailing: IconButton(
