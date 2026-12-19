@@ -100,12 +100,13 @@ class DeezerService {
         // Direct Deezer Radio remains the fallback if the API or Last.fm is down.
       }
     }
-    final body = await _fetchBody(
-      '/track/$trackId/radio',
-      '/track/$trackId/similar',
-      {'limit': '$limit'},
-    );
-    return _parseTrackList(body);
+    final response = await http
+        .get(_buildUri(_baseUrl, '/track/$trackId/radio', {'limit': '$limit'}))
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw DeezerApiException('Deezer Radio HTTP ${response.statusCode}');
+    }
+    return _parseTrackList(response.body);
   }
 
   Future<List<DeezerTrackData>> searchTracks(
