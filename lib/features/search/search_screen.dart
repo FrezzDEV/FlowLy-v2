@@ -28,7 +28,7 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _search(String value) {
+  void _search(String value, {bool recordHistory = false}) {
     _debounce?.cancel();
     final query = value.trim();
     if (query.isEmpty) {
@@ -46,7 +46,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _loading = true;
         _error = null;
       });
-      await _player.recordSearchQuery(query);
+      if (recordHistory) unawaited(_player.recordSearchQuery(query));
       try {
         final results = await DeezerService.instance.searchTracks(query);
         if (!mounted || requestId != _request) return;
@@ -98,6 +98,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   track.imageUrl!,
                   width: 50,
                   height: 50,
+                  cacheWidth: 150,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => const SizedBox(
                     width: 50,
@@ -136,7 +137,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   controller: _controller,
                   onChanged: _search,
                   textInputAction: TextInputAction.search,
-                  onSubmitted: _search,
+                  onSubmitted: (value) => _search(value, recordHistory: true),
                   decoration: InputDecoration(
                     hintText: 'Треки, исполнители, альбомы',
                     prefixIcon: const Icon(Icons.search_rounded),
@@ -184,7 +185,7 @@ class _SearchScreenState extends State<SearchScreen> {
                               onTap: () {
                                 _controller.text = query;
                                 _controller.selection = TextSelection.collapsed(offset: query.length);
-                                _search(query);
+                                _search(query, recordHistory: true);
                               },
                             ),
                         ],
