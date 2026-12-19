@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/data/deezer/deezer_service.dart';
+
 /// Demo-only playback state for the FlowLy UI. No audio engine is connected.
 class PlayerTrack {
   const PlayerTrack({
@@ -13,6 +15,10 @@ class PlayerTrack {
     required this.icon,
     required this.duration,
     this.album = 'Single',
+    this.imageUrl,
+    this.deezerId,
+    this.previewUrl,
+    this.deezerLink,
   });
 
   final String title;
@@ -21,6 +27,10 @@ class PlayerTrack {
   final IconData icon;
   final Duration duration;
   final String album;
+  final String? imageUrl;
+  final int? deezerId;
+  final String? previewUrl;
+  final String? deezerLink;
 }
 
 class MusicPlaylist {
@@ -62,7 +72,7 @@ class PlayerController extends ChangeNotifier {
   static const String downloadsPlaylistId = 'system_downloads';
   static const String _playlistStorageKey = 'flowly.playlists.v1';
 
-  static const List<PlayerTrack> catalog = [
+  static List<PlayerTrack> catalog = [
     PlayerTrack(
       title: 'Midnight Flow',
       artist: 'Unknown Artist',
@@ -314,6 +324,31 @@ class PlayerController extends ChangeNotifier {
       }
       _ensureSystemPlaylists();
       await _persistPlaylists(preferences: preferences);
+
+      // Deezer supplies public catalog metadata and artwork for this test build.
+      // Local Favorites and Downloads remain app-owned playlists.
+      try {
+        final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
+        if (remoteTracks.isNotEmpty) {
+          catalog = remoteTracks.map((item) => PlayerTrack(
+            title: item.title,
+            artist: item.artist,
+            album: item.album,
+            color: const Color(0xFF343943),
+            icon: Icons.music_note_rounded,
+            duration: Duration(seconds: item.durationSeconds),
+            imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
+            deezerId: item.id,
+            previewUrl: item.previewUrl,
+            deezerLink: item.link,
+          )).toList(growable: false);
+          _currentIndex = 0;
+          _currentTrack = catalog.first;
+          _progress = 0;
+        }
+      } catch (_) {
+        // Keep the bundled demo catalog when Deezer is unreachable.
+      }
     } catch (_) {
       // The app remains usable in environments without a platform store.
       _ensureSystemPlaylists();
