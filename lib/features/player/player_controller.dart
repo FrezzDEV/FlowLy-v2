@@ -187,7 +187,9 @@ class PlayerController extends ChangeNotifier {
         (track) => _sameTrack(track, _currentTrack),
       ) ?? false;
   double get progress => _progress;
-  Duration get currentPlaybackDuration => _audioPlayer.duration ?? (_isFullTrackSource ? _currentTrack.duration : _currentTrack.playbackDuration);
+  Duration get currentPlaybackDuration => _hasAudioSource && _audioPlayer.duration != null
+      ? _audioPlayer.duration!
+      : (_isFullTrackSource ? _currentTrack.duration : _currentTrack.playbackDuration);
   String? get playbackError => _playbackError;
   List<MusicPlaylist> get playlists =>
       List<MusicPlaylist>.unmodifiable(_playlists);
@@ -678,7 +680,7 @@ class PlayerController extends ChangeNotifier {
     return true;
   }
 
-  Duration get position => _audioPlayer.position;
+  Duration get position => _hasAudioSource ? _audioPlayer.position : Duration.zero;
 
   Future<void> playTrack(PlayerTrack track) async {
     if (_sameTrack(track, _currentTrack)) {
