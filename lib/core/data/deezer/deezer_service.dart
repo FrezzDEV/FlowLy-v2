@@ -48,6 +48,19 @@ class DeezerService {
     return _parseTrackList(response.body);
   }
 
+  Future<List<DeezerTrackData>> fetchTrackRadio(
+    int trackId, {
+    int limit = 25,
+  }) async {
+    final uri = Uri.parse('$_baseUrl/track/$trackId/radio')
+        .replace(queryParameters: {'limit': '$limit'});
+    final response = await http.get(uri).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw DeezerApiException('Deezer HTTP ${response.statusCode}');
+    }
+    return _parseTrackList(response.body);
+  }
+
   Future<List<DeezerTrackData>> searchTracks(
     String query, {
     int limit = 25,

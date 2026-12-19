@@ -381,84 +381,66 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _recentSection(BuildContext context) {
-    final songs = PlayerController.instance.recentlyPlayed.take(8).toList();
+    final songs = PlayerController.instance.recentlyPlayed;
     if (songs.isEmpty) return const SizedBox.shrink();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _sectionTitle('Недавно прослушано'),
-        const SizedBox(height: 8),
-        for (final song in songs)
-          ListTile(
-            onTap: () => PlayerController.instance.playTrack(song),
-            contentPadding: EdgeInsets.zero,
-            leading: song.imageUrl == null
-                ? const FlowLyArtworkSkeleton(size: 54, radius: 10)
-                : ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                      song.imageUrl!,
-                      width: 54,
-                      height: 54,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          const FlowLyArtworkSkeleton(size: 54, radius: 10),
-                    ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: _sectionTitle('Недавно прослушано'),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          height: 188,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            scrollDirection: Axis.horizontal,
+            itemCount: songs.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final song = songs[index];
+              return SizedBox(
+                width: 142,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => PlayerController.instance.playTrack(song),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: song.imageUrl == null
+                            ? const FlowLyArtworkSkeleton(size: 142, radius: 14)
+                            : Image.network(
+                                song.imageUrl!,
+                                width: 142,
+                                height: 142,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    const FlowLyArtworkSkeleton(size: 142, radius: 14),
+                              ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        song.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                      ),
+                      Text(
+                        song.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: _muted, fontSize: 12),
+                      ),
+                    ],
                   ),
-            title: Text(
-              song.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-            ),
-            subtitle: Text(
-              song.artist,
-              style: const TextStyle(color: _muted, fontSize: 13),
-            ),
-            trailing: PopupMenuButton<String>(
-              tooltip: 'Действия с треком',
-              icon: const Icon(Icons.more_vert_rounded, color: _muted),
-              onSelected: (value) async {
-                final player = PlayerController.instance;
-                if (value == 'favorite') {
-                  final favorites = player.playlistById(
-                    PlayerController.favoritesPlaylistId,
-                  );
-                  final exists = favorites?.tracks.any(
-                    (track) =>
-                        track.title == song.title && track.artist == song.artist,
-                  ) ?? false;
-                  if (exists) {
-                    await player.removeTrackFromPlaylist(
-                      PlayerController.favoritesPlaylistId,
-                      song,
-                    );
-                  } else {
-                    await player.addTrackToPlaylist(
-                      PlayerController.favoritesPlaylistId,
-                      song,
-                    );
-                  }
-                } else if (value == 'playlist') {
-                  await showSaveTrackToPlaylistSheet(context, song);
-                } else if (value == 'play') {
-                  await player.playTrack(song);
-                  draggablePlayerKey.currentState?.open();
-                }
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(
-                  value: 'favorite',
-                  child: Text('Добавить / убрать из избранного'),
                 ),
-                PopupMenuItem(
-                  value: 'playlist',
-                  child: Text('Добавить / убрать в плейлисте'),
-                ),
-                PopupMenuItem(value: 'play', child: Text('Открыть плеер')),
-              ],
-            ),
+              );
+            },
           ),
+        ),
       ],
     );
   }

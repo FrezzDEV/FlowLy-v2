@@ -109,6 +109,12 @@ class PlayerController extends ChangeNotifier {
   final List<String> _recentSearchQueries = <String>[];
   final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
   final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
+  List<PlayerTrack> _playQueue = <PlayerTrack>[];
+  bool _handlingCompletion = false;
+  bool _radioRequestRunning = false;
+
+  List<PlayerTrack> get recommendations =>
+      List<PlayerTrack>.unmodifiable(_playQueue);
 
   PlayerController._() {
     _audioPlayer.playerStateStream.listen((state) {
@@ -116,6 +122,16 @@ class PlayerController extends ChangeNotifier {
       if (state.processingState == ProcessingState.completed) {
         _isPlaying = false;
         _progress = 1;
+        if (!_handlingCompletion) {
+          _handlingCompletion = true;
+          Future<void>.microtask(() async {
+            try {
+              await _playNextFromQueue();
+            } finally {
+              _handlingCompletion = false;
+            }
+          });
+        }
       }
       notifyListeners();
     });
@@ -447,9 +463,10 @@ class PlayerController extends ChangeNotifier {
             _currentTrack = catalog.first;
           }
           _progress = 0;
+          _playQueue = List<PlayerTrack>.from(catalog);
         }
       } catch (_) {
-        // Keep the bundled demo catalog when Deezer is unreachable.
+        // An unavailable Deezer API leaves the local library usable.
       }
     } catch (_) {
       // The app remains usable in environments without a platform store.
@@ -595,7 +612,14 @@ class PlayerController extends ChangeNotifier {
     }
     _currentTrack = track;
     final index = catalog.indexWhere((item) => _sameTrack(item, track));
-    if (index >= 0) _currentIndex = index;
+    if (index >= 0) {
+      _currentIndex = index;
+      if (_playQueue.isEmpty || !_playQueue.any((item) => _sameTrack(item, track))) {
+        _playQueue = [track, ...catalog.where((item) => !_sameTrack(item, track))];
+      }
+    } else {
+      _playQueue = [track, ...catalog.where((item) => !_sameTrack(item, track))];
+    }
     _progress = 0;
     _isPlaying = false;
     _hasAudioSource = false;
@@ -603,6 +627,61 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
     await _recordRecentlyPlayed(track);
     await _startPreview(track);
+    unawaited(_loadTrackRecommendations(track));
+  }
+
+  Future<void> _loadTrackRecommendations(PlayerTrack track) async {
+    final id = track.deezerId;
+    if (id == null || _radioRequestRunning) return;
+    _radioRequestRunning = true;
+    try {
+      final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
+      if (related.isEmpty || !_sameTrack(_currentTrack, track)) return;
+      final mapped = related.map(_fromDeezer).toList(growable: false);
+      final seen = <String>{};
+      _playQueue = [
+        track,
+        ...mapped.where((item) =>
+            !_sameTrack(item, track) &&
+            seen.add(item.deezerId?.toString() ?? '${item.title}|${item.artist}')),
+      ];
+      notifyListeners();
+    } catch (_) {
+      // Keep the chart queue as a fallback when Deezer Radio is unavailable.
+    } finally {
+      _radioRequestRunning = false;
+    }
+  }
+
+  PlayerTrack _fromDeezer(DeezerTrackData item) => PlayerTrack(
+    title: item.title,
+    artist: item.artist,
+    album: item.album,
+    color: const Color(0xFF343943),
+    icon: Icons.music_note_rounded,
+    duration: Duration(seconds: item.durationSeconds),
+    imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
+    deezerId: item.id,
+    previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
+    deezerLink: item.link,
+    artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
+    deezerArtistId: item.artistId,
+    deezerAlbumId: item.albumId,
+    albumTrackCount: item.albumTrackCount,
+  );
+
+  Future<void> _playNextFromQueue() async {
+    if (_playQueue.isEmpty) return;
+    final currentIndex = _playQueue.indexWhere(
+      (item) => _sameTrack(item, _currentTrack),
+    );
+    final nextIndex = currentIndex < 0 ? 0 : currentIndex + 1;
+    if (nextIndex >= _playQueue.length) {
+      _progress = 1;
+      notifyListeners();
+      return;
+    }
+    await playTrack(_playQueue[nextIndex]);
   }
 
   Future<void> _startPreview(PlayerTrack track) async {
@@ -681,15 +760,15 @@ class PlayerController extends ChangeNotifier {
   }
 
   void next() {
-    if (catalog.isEmpty) return;
-    _currentIndex = (_currentIndex + 1) % catalog.length;
-    playTrack(catalog[_currentIndex]);
+    unawaited(_playNextFromQueue());
   }
 
   void previous() {
-    if (catalog.isEmpty) return;
-    _currentIndex = (_currentIndex - 1 + catalog.length) % catalog.length;
-    playTrack(catalog[_currentIndex]);
+    final queue = _playQueue.isNotEmpty ? _playQueue : catalog;
+    if (queue.isEmpty) return;
+    final index = queue.indexWhere((item) => _sameTrack(item, _currentTrack));
+    final previousIndex = index <= 0 ? 0 : index - 1;
+    unawaited(playTrack(queue[previousIndex]));
   }
 
   @override
