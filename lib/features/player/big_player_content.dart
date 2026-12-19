@@ -359,7 +359,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
         _busyStartedAt.remove(title);
         _ring.stop();
         _ring.value = 0;
-        if (!mounted || wasActive == null) return;
+        if (!mounted || !wasActive) return;
         if (_track.title == title) setState(() => _dl = DlState.idle);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Не удалось скачать трек: $error')),
