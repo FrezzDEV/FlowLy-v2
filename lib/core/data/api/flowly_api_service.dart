@@ -8,11 +8,33 @@ class FlowLyApiService {
   static final instance = FlowLyApiService._();
 
   static const baseUrl = String.fromEnvironment('FLOWLY_API_BASE_URL');
+  final Map<int, Future<Map<String, dynamic>>> _similarRequests = {};
   bool get isConfigured => baseUrl.trim().isNotEmpty;
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final base = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
     return Uri.parse('$base/api/v1$path').replace(queryParameters: query);
+  }
+
+  Future<Map<String, dynamic>> fetchSimilarData(int deezerId) {
+    if (!isConfigured) {
+      throw StateError('FLOWLY_API_BASE_URL is not configured');
+    }
+    return _similarRequests.putIfAbsent(deezerId, () async {
+      final response = await http
+          .get(_uri('/track/$deezerId/similar'))
+          .timeout(const Duration(seconds: 12));
+      if (response.statusCode != 200) {
+        throw FlowLyApiException('FlowLy API HTTP ${response.statusCode}');
+      }
+      final data = jsonDecode(response.body);
+      if (data is! Map<String, dynamic> ||
+          data['data'] is! List ||
+          data['tags'] is! List) {
+        throw const FlowLyApiException('Invalid similar-tracks response');
+      }
+      return data;
+    });
   }
 
   Future<String> resolveYouTubeVideoId(int deezerId) async {
