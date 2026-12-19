@@ -112,6 +112,7 @@ class DeezerService {
   Future<List<DeezerTrackData>> searchTracks(
     String query, {
     int limit = 25,
+    int offset = 0,
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return const [];
