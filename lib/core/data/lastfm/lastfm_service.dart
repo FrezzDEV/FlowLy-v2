@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../api/flowly_api_service.dart';
+
 class LastFmTrack {
   const LastFmTrack({required this.name, required this.artist, required this.match, required this.listeners});
   final String name;
@@ -52,13 +54,7 @@ class LastFmService {
 
   Future<Map<String, dynamic>?> _cachedApiSimilar(int? deezerId) async {
     if (_flowLyApiBase.trim().isEmpty || deezerId == null) return null;
-    final response = await http.get(_flowLyUri(deezerId))
-        .timeout(const Duration(seconds: 15));
-    if (response.statusCode != 200) {
-      throw Exception('FlowLy API HTTP ${response.statusCode}');
-    }
-    final data = jsonDecode(response.body);
-    return data is Map<String, dynamic> ? data : null;
+    return FlowLyApiService.instance.fetchSimilarData(deezerId);
   }
 
   Future<List<LastFmTrack>> similarTracks(
