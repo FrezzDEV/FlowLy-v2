@@ -845,7 +845,9 @@ class PlayerController extends ChangeNotifier {
       }
       rethrow;
     } finally {
-      _activeDownloads.remove(key);
+      if (identical(_activeDownloads[key], client)) {
+        _activeDownloads.remove(key);
+      }
       client.close();
     }
   }
