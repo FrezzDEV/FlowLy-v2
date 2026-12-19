@@ -82,6 +82,148 @@ jobs:
           <resources xmlns:tools="http://schemas.android.com/tools"
               tools:keep="@drawable/ic_favorite_filled,@drawable/ic_favorite_outline" />
           EOF
+      - name: Configure NewPipe Extractor
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          settings = next((p for p in (Path("android/settings.gradle.kts"), Path("android/settings.gradle")) if p.exists()), None)
+          app_gradle = next((p for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")) if p.exists()), None)
+          if settings is None or app_gradle is None:
+              raise SystemExit("Flutter Android Gradle files were not generated")
+          text = settings.read_text()
+          if "https://jitpack.io" not in text:
+              marker = text.find("dependencyResolutionManagement")
+              repo_start = text.find("repositories {", marker)
+              if repo_start < 0:
+                  raise SystemExit("Could not find dependencyResolutionManagement.repositories")
+              insert_at = repo_start + len("repositories {")
+              repo_line = '\n        maven { url = uri("https://jitpack.io") }\n' if settings.suffix == ".kts" else "\n        maven { url 'https://jitpack.io' }\n"
+              text = text[:insert_at] + repo_line + text[insert_at:]
+              settings.write_text(text)
+          text = app_gradle.read_text()
+          if "NewPipeExtractor" not in text:
+              dep_block = text.find("dependencies {")
+              if dep_block < 0:
+                  raise SystemExit("Could not find app dependencies block")
+              insert_at = dep_block + len("dependencies {")
+              if app_gradle.suffix == ".kts":
+                  additions = '\n    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")\n'
+              else:
+                  additions = "\n    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'\n"
+              text = text[:insert_at] + additions + text[insert_at:]
+          if app_gradle.suffix == ".kts":
+              if "isCoreLibraryDesugaringEnabled" not in text:
+                  text = text.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+          elif "coreLibraryDesugaringEnabled" not in text:
+              text = text.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
+          app_gradle.write_text(text)
+          PY
+          mkdir -p android/app/src/main/kotlin/com/frezzdev/flowly
+          cat > android/app/src/main/kotlin/com/frezzdev/flowly/FlowLyNewPipe.kt <<'EOF'
+          package com.frezzdev.flowly
+
+          import org.schabi.newpipe.extractor.MediaFormat
+          import org.schabi.newpipe.extractor.NewPipe
+          import org.schabi.newpipe.extractor.ServiceList
+          import org.schabi.newpipe.extractor.downloader.Downloader
+          import org.schabi.newpipe.extractor.downloader.Request
+          import org.schabi.newpipe.extractor.downloader.Response
+          import org.schabi.newpipe.extractor.stream.StreamInfo
+          import java.net.HttpURLConnection
+          import java.net.URL
+
+          private class FlowLyNewPipeDownloader : Downloader() {
+              override fun execute(request: Request): Response {
+                  val connection = URL(request.url()).openConnection() as HttpURLConnection
+                  connection.connectTimeout = 30_000
+                  connection.readTimeout = 30_000
+                  connection.instanceFollowRedirects = true
+                  connection.requestMethod = request.httpMethod()
+                  request.headers().forEach { (name, values) ->
+                      values.forEach { value -> connection.addRequestProperty(name, value) }
+                  }
+                  request.dataToSend()?.let { body ->
+                      connection.doOutput = true
+                      connection.outputStream.use { it.write(body) }
+                  }
+                  val code = connection.responseCode
+                  val stream = if (code >= 400) connection.errorStream else connection.inputStream
+                  val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                  val headers = mutableMapOf<String, List<String>>()
+                  connection.headerFields.forEach { (name, values) ->
+                      if (name != null) headers[name] = values ?: emptyList()
+                  }
+                  return Response(code, connection.responseMessage ?: "", headers, body, connection.url.toString())
+              }
+          }
+
+          object FlowLyNewPipe {
+              @Volatile private var initialized = false
+
+              @Synchronized
+              private fun initialize() {
+                  if (!initialized) {
+                      NewPipe.init(FlowLyNewPipeDownloader())
+                      initialized = true
+                  }
+              }
+
+              fun resolveAudioStream(videoId: String): Map<String, Any> {
+                  require(Regex("^[A-Za-z0-9_-]{11}$").matches(videoId)) { "Invalid YouTube video ID" }
+                  initialize()
+                  val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
+                  val stream = info.audioStreams
+                      .filter { it.isUrl && it.content.startsWith("https://") && it.format != null }
+                      .sortedWith(compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
+                          if (it.format == MediaFormat.M4A) 0 else 1
+                      }.thenByDescending { it.averageBitrate })
+                      .firstOrNull()
+                      ?: throw IllegalStateException("No direct audio stream was extracted")
+                  return mapOf("url" to stream.content, "format" to (stream.format?.suffix ?: "unknown"), "bitrate" to stream.averageBitrate)
+              }
+          }
+          EOF
+          cat > android/app/src/main/kotlin/com/frezzdev/flowly/MainActivity.kt <<'EOF'
+          package com.frezzdev.flowly
+
+          import com.ryanheise.audioservice.AudioServiceActivity
+          import io.flutter.embedding.engine.FlutterEngine
+          import io.flutter.plugin.common.MethodChannel
+          import java.util.concurrent.Executors
+
+          class MainActivity : AudioServiceActivity() {
+              private val extractorExecutor = Executors.newSingleThreadExecutor()
+
+              override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+                  super.configureFlutterEngine(flutterEngine)
+                  MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.frezzdev.flowly/newpipe")
+                      .setMethodCallHandler { call, result ->
+                          if (call.method != "resolveAudioStream") {
+                              result.notImplemented()
+                              return@setMethodCallHandler
+                          }
+                          val videoId = call.argument<String>("videoId")
+                          if (videoId.isNullOrBlank()) {
+                              result.error("INVALID_VIDEO_ID", "videoId is required", null)
+                              return@setMethodCallHandler
+                          }
+                          extractorExecutor.execute {
+                              try {
+                                  val stream = FlowLyNewPipe.resolveAudioStream(videoId)
+                                  runOnUiThread { result.success(stream) }
+                              } catch (error: Exception) {
+                                  runOnUiThread { result.error("NEWPIPE_EXTRACTION_FAILED", error.message ?: "Audio extraction failed", null) }
+                              }
+                          }
+                      }
+              }
+
+              override fun onDestroy() {
+                  extractorExecutor.shutdown()
+                  super.onDestroy()
+              }
+          }
+          EOF
       - name: Allow Deezer network requests
         run: |
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' android/app/src/main/AndroidManifest.xml
