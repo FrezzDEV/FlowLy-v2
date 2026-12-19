@@ -32,11 +32,11 @@ jobs:
           from pathlib import Path
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           content = manifest.read_text()
-          permissions = (
-              '    <uses-permission android:name="android.permission.WAKE_LOCK" />\\n'
-              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\\n'
-              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />\\n'
-          )
+          permissions = """
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+          """
           content = content.replace("<application", permissions + "    <application", 1)
           manifest.write_text(content)
           PY
