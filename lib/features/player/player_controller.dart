@@ -425,9 +425,15 @@ class PlayerController extends ChangeNotifier {
             }
             loaded.add(MusicPlaylist(
               id: id,
-              name: id == downloadsPlaylistId ? 'Скачанные' : name,
+              name: id == downloadsPlaylistId
+                  ? 'Скачанные'
+                  : id == favoritesPlaylistId
+                      ? 'Избранное'
+                      : name,
               tracks: tracks,
-              isSystem: item['isSystem'] == true,
+              isSystem: item['isSystem'] == true ||
+                  id == favoritesPlaylistId ||
+                  id == downloadsPlaylistId,
               coverPath: coverPath is String ? coverPath : null,
             ));
           }
@@ -476,23 +482,45 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _ensureSystemPlaylists() {
-    if (!_playlists.any((playlist) => playlist.id == favoritesPlaylistId)) {
+    // These two collections are always app-local. Never resolve them through Deezer.
+    final favoritesIndex = _playlists.indexWhere(
+      (playlist) => playlist.id == favoritesPlaylistId,
+    );
+    if (favoritesIndex < 0) {
       _playlists.insert(0, MusicPlaylist(
         id: favoritesPlaylistId,
         name: 'Избранное',
         isSystem: true,
       ));
+    } else {
+      final existing = _playlists[favoritesIndex];
+      _playlists[favoritesIndex] = MusicPlaylist(
+        id: favoritesPlaylistId,
+        name: 'Избранное',
+        tracks: existing.tracks,
+        isSystem: true,
+      );
     }
-    if (!_playlists.any((playlist) => playlist.id == downloadsPlaylistId)) {
-      final favoritesIndex = _playlists.indexWhere(
+
+    final downloadsIndex = _playlists.indexWhere(
+      (playlist) => playlist.id == downloadsPlaylistId,
+    );
+    if (downloadsIndex < 0) {
+      final index = _playlists.indexWhere(
         (playlist) => playlist.id == favoritesPlaylistId,
       );
-      _playlists.insert(favoritesIndex < 0 ? 0 : favoritesIndex + 1,
-        MusicPlaylist(
-          id: downloadsPlaylistId,
-          name: 'Скачанные',
-          isSystem: true,
-        ),
+      _playlists.insert(index + 1, MusicPlaylist(
+        id: downloadsPlaylistId,
+        name: 'Скачанные',
+        isSystem: true,
+      ));
+    } else {
+      final existing = _playlists[downloadsIndex];
+      _playlists[downloadsIndex] = MusicPlaylist(
+        id: downloadsPlaylistId,
+        name: 'Скачанные',
+        tracks: existing.tracks,
+        isSystem: true,
       );
     }
   }
