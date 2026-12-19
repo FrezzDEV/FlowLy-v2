@@ -28,11 +28,6 @@ class LastFmService {
   bool get isConfigured =>
       _apiKey.isNotEmpty || _flowLyApiBase.trim().isNotEmpty;
 
-  Uri _flowLyUri(int deezerId) {
-    final base = _flowLyApiBase.trim().replaceFirst(RegExp(r'/+$'), '');
-    return Uri.parse('$base/api/v1/track/$deezerId/similar');
-  }
-
   Future<Map<String, dynamic>> _request(
     String method,
     Map<String, String> params,
