@@ -91,82 +91,58 @@ jobs:
           app_gradle = next((p for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")) if p.exists()), None)
           if root_gradle is None or app_gradle is None:
               raise SystemExit("Flutter Android Gradle files were not generated")
-          text = root_gradle.read_text()
-          if "https://jitpack.io" not in text:
-              marker = text.find("allprojects")
-              repo_start = text.find("repositories {", marker) if marker >= 0 else -1
+
+          root_text = root_gradle.read_text()
+          if "https://jitpack.io" not in root_text:
+              marker = root_text.find("allprojects")
+              repo_start = root_text.find("repositories {", marker) if marker >= 0 else -1
+              repo_line = '        maven { url = uri("https://jitpack.io") }' if root_gradle.suffix == ".kts" else "        maven { url 'https://jitpack.io' }"
               if repo_start >= 0:
                   insert_at = repo_start + len("repositories {")
-                  repo_line = nl + ('        maven { url = uri("https://jitpack.io") }' if root_gradle.suffix == ".kts" else "        maven { url 'https://jitpack.io' }") + nl
-                  text = text[:insert_at] + repo_line + text[insert_at:]
+                  root_text = root_text[:insert_at] + nl + repo_line + nl + root_text[insert_at:]
               else:
-                  repo_line = '        maven { url = uri("https://jitpack.io") }' if root_gradle.suffix == ".kts" else "        maven { url 'https://jitpack.io' }"
-                  text += nl + "allprojects {" + nl + "    repositories {" + nl + repo_line + nl + "    }" + nl + "}" + nl
-              root_gradle.write_text(text)
-          text = app_gradle.read_text()
-          if "NewPipeExtractor" not in text:
+                  root_text += nl + "allprojects {" + nl + "    repositories {" + nl + repo_line + nl + "    }" + nl + "}" + nl
+              root_gradle.write_text(root_text)
+
+          app_text = app_gradle.read_text()
+          if "NewPipeExtractor" not in app_text:
               if app_gradle.suffix == ".kts":
                   additions = nl + '    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")' + nl + '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")' + nl
               else:
                   additions = nl + "    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'" + nl + "    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'" + nl
-              dep_block = text.find("dependencies {")
+              dep_block = app_text.find("dependencies {")
               if dep_block < 0:
-                  text += nl + "dependencies {" + additions + "}" + nl
+                  app_text += nl + "dependencies {" + additions + "}" + nl
               else:
                   insert_at = dep_block + len("dependencies {")
-                  text = text[:insert_at] + additions + text[insert_at:]
+                  app_text = app_text[:insert_at] + additions + app_text[insert_at:]
+
           if app_gradle.suffix == ".kts":
-              if "isCoreLibraryDesugaringEnabled" not in text:
-                  text = text.replace("compileOptions {", "compileOptions {" + nl + "        isCoreLibraryDesugaringEnabled = true", 1)
-          elif "coreLibraryDesugaringEnabled" not in text:
-              text = text.replace("compileOptions {", "compileOptions {" + nl + "        coreLibraryDesugaringEnabled true", 1)
-          app_gradle.write_text(text)
-          rules = Path("android/app/proguard-rules.pro")
-          rules.write_text("""
-          -keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
-          -keep class org.mozilla.javascript.* { *; }
-          -keep class org.mozilla.javascript.** { *; }
-          -keep class org.mozilla.javascript.engine.** { *; }
-          -keep class org.mozilla.classfile.ClassFileWriter
-          -dontwarn org.mozilla.javascript.JavaToJSONConverters
-          -dontwarn org.mozilla.javascript.tools.**
-          -dontwarn java.beans.**
-          -keep class javax.script.** { *; }
-          -dontwarn javax.script.**
-          -keep class jdk.dynalink.** { *; }
-          -dontwarn jdk.dynalink.**
-          """.strip() + nl)
-          text = app_gradle.read_text()
-          if "proguard-rules.pro" not in text:
-              release_start = text.find("release {")
-              if release_start >= 0:
-                  open_brace = text.find("{", release_start)
-                  depth = 1
-                  close_brace = open_brace + 1
-                  while close_brace < len(text) and depth:
-                      if text[close_brace] == "{":
-                          depth += 1
-                      elif text[close_brace] == "}":
-                          depth -= 1
-                      close_brace += 1
-                  if depth != 0:
-                      raise SystemExit("Could not locate release build type block")
-                  rule_line = '        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")' if app_gradle.suffix == ".kts" else "        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'"
-                  if app_gradle.suffix == ".kts":
-                      release_settings = "        isMinifyEnabled = false" + nl + "        isShrinkResources = false"
-                  else:
-                      release_settings = "        minifyEnabled false" + nl + "        shrinkResources false"
-                  text = text[:close_brace - 1] + rule_line + nl + release_settings + nl + text[close_brace - 1:]
-                  app_gradle.write_text(text)
-          # Avoid R8 failures from optional Java SE APIs used by the extractor's Rhino converter.
-          text = app_gradle.read_text()
+              if "isCoreLibraryDesugaringEnabled" not in app_text:
+                  app_text = app_text.replace("compileOptions {", "compileOptions {" + nl + "        isCoreLibraryDesugaringEnabled = true", 1)
+          elif "coreLibraryDesugaringEnabled" not in app_text:
+              app_text = app_text.replace("compileOptions {", "compileOptions {" + nl + "        coreLibraryDesugaringEnabled true", 1)
+
+          release_start = app_text.find("release {")
+          if release_start < 0:
+              raise SystemExit("Could not find release build type")
+          open_brace = app_text.find("{", release_start)
+          depth = 1
+          close_brace = open_brace + 1
+          while close_brace < len(app_text) and depth:
+              if app_text[close_brace] == "{":
+                  depth += 1
+              elif app_text[close_brace] == "}":
+                  depth -= 1
+              close_brace += 1
+          if depth != 0:
+              raise SystemExit("Could not parse release build type")
           if app_gradle.suffix == ".kts":
-              text = text.replace("isMinifyEnabled = true", "isMinifyEnabled = false")
+              release_settings = "        isMinifyEnabled = false" + nl + "        isShrinkResources = false"
           else:
-              text = text.replace("minifyEnabled true", "minifyEnabled false")
-          app_gradle.write_text(text)
-              else:
-                  raise SystemExit("Could not find release build type for ProGuard rules")
+              release_settings = "        minifyEnabled false" + nl + "        shrinkResources false"
+          app_text = app_text[:close_brace - 1] + release_settings + nl + app_text[close_brace - 1:]
+          app_gradle.write_text(app_text)
           PY
           mkdir -p android/app/src/main/kotlin/com/frezzdev/flowly
           cat > android/app/src/main/kotlin/com/frezzdev/flowly/FlowLyNewPipe.kt <<'EOF'
