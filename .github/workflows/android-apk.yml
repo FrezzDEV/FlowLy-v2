@@ -122,6 +122,42 @@ jobs:
               text = text.replace("compileOptions {", "compileOptions {" + nl + "        coreLibraryDesugaringEnabled true", 1)
           app_gradle.write_text(text)
           PY
+          rules = Path("android/app/proguard-rules.pro")
+          rules.write_text("""
+          -keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
+          -keep class org.mozilla.javascript.* { *; }
+          -keep class org.mozilla.javascript.** { *; }
+          -keep class org.mozilla.javascript.engine.** { *; }
+          -keep class org.mozilla.classfile.ClassFileWriter
+          -dontwarn org.mozilla.javascript.JavaToJSONConverters
+          -dontwarn org.mozilla.javascript.tools.**
+          -dontwarn java.beans.**
+          -keep class javax.script.** { *; }
+          -dontwarn javax.script.**
+          -keep class jdk.dynalink.** { *; }
+          -dontwarn jdk.dynalink.**
+          """.strip() + nl)
+          text = app_gradle.read_text()
+          if "proguard-rules.pro" not in text:
+              release_start = text.find("release {")
+              if release_start >= 0:
+                  open_brace = text.find("{", release_start)
+                  depth = 1
+                  close_brace = open_brace + 1
+                  while close_brace < len(text) and depth:
+                      if text[close_brace] == "{":
+                          depth += 1
+                      elif text[close_brace] == "}":
+                          depth -= 1
+                      close_brace += 1
+                  if depth != 0:
+                      raise SystemExit("Could not locate release build type block")
+                  rule_line = '        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")' if app_gradle.suffix == ".kts" else "        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'"
+                  text = text[:close_brace - 1] + rule_line + nl + text[close_brace - 1:]
+                  app_gradle.write_text(text)
+              else:
+                  raise SystemExit("Could not find release build type for ProGuard rules")
+
           mkdir -p android/app/src/main/kotlin/com/frezzdev/flowly
           cat > android/app/src/main/kotlin/com/frezzdev/flowly/FlowLyNewPipe.kt <<'EOF'
           package com.frezzdev.flowly
