@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
 import '../player/player_controller.dart';
@@ -94,13 +95,21 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: Icon(Icons.music_note_rounded),
                   ),
                 )
-              : Image.network(
-                  track.imageUrl!,
+              : CachedNetworkImage(
+                  imageUrl: track.imageUrl!,
                   width: 50,
                   height: 50,
-                  cacheWidth: 150,
+                  memCacheWidth: 150,
                   fit: BoxFit.cover,
-                  errorBuilder: (_, __, ___) => const SizedBox(
+                  placeholder: (_, __) => const SizedBox(
+                    width: 50,
+                    height: 50,
+                    child: ColoredBox(
+                      color: Color(0xFF252830),
+                      child: Icon(Icons.music_note_rounded),
+                    ),
+                  ),
+                  errorWidget: (_, __, ___) => const SizedBox(
                     width: 50,
                     height: 50,
                     child: ColoredBox(
