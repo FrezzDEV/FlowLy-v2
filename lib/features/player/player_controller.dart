@@ -150,6 +150,19 @@ class MusicRecommendationEngine {
       seeds.add((track: favorite, weight: 1.35));
     }
 
+    // Cold start: before the user has listening history, use the locally
+    // available catalog as a starter feed instead of hiding recommendations.
+    if (seeds.isEmpty) {
+      final available = <String, PlayerTrack>{};
+      for (final candidate in candidates) {
+        available.putIfAbsent(_identity(candidate), () => candidate);
+      }
+      final starterTracks = available.values.toList()
+        ..sort((a, b) => b.recommendationAffinity
+            .compareTo(a.recommendationAffinity));
+      return List<PlayerTrack>.unmodifiable(starterTracks.take(limit));
+    }
+
     final scored = <({PlayerTrack track, double score})>[];
     final seen = <String>{};
     for (final candidate in candidates) {
