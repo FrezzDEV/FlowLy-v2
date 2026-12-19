@@ -530,9 +530,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     _player.removeListener(_handlePlayerChanged);
     _player.setExternalPlaybackClock(false);
     _ticker.dispose();
-    for (final timer in _busy.values) {
-      timer.cancel();
-    }
     _busy.clear();
     _shownPosition.dispose();
     _pop.dispose();
