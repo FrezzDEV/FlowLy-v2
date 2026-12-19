@@ -140,7 +140,8 @@ class PlaylistDetailScreen extends StatelessWidget {
                                         const SizedBox.shrink(),
                                   ),
                                 )
-                              else if (playlist.tracks.isNotEmpty &&
+                              else if (!playlist.isSystem &&
+                                  playlist.tracks.isNotEmpty &&
                                   playlist.tracks.first.imageUrl != null)
                                 Positioned.fill(
                                   child: Image.network(

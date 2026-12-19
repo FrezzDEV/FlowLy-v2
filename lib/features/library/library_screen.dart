@@ -40,11 +40,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final tracksByArtist = <String, List<PlayerTrack>>{};
         final tracksByAlbum = <String, List<PlayerTrack>>{};
         for (final track in PlayerController.catalog) {
-          tracksByArtist.putIfAbsent(track.artist, () => []).add(track);
-          tracksByAlbum.putIfAbsent(track.album, () => []).add(track);
+          final artistKey =
+              track.deezerArtistId?.toString() ?? track.artist.toLowerCase();
+          final albumKey = track.deezerAlbumId?.toString() ??
+              '${track.album.toLowerCase()}|${track.artist.toLowerCase()}';
+          tracksByArtist.putIfAbsent(artistKey, () => []).add(track);
+          tracksByAlbum.putIfAbsent(albumKey, () => []).add(track);
         }
-        final artists = tracksByArtist.keys.toList()..sort();
-        final albums = tracksByAlbum.keys.toList()..sort();
+        final artists = tracksByArtist.keys.toList()
+          ..sort((a, b) => tracksByArtist[a]!.first.artist
+              .compareTo(tracksByArtist[b]!.first.artist));
+        final albums = tracksByAlbum.keys.toList()
+          ..sort((a, b) => tracksByAlbum[a]!.first.album
+              .compareTo(tracksByAlbum[b]!.first.album));
 
         return SafeArea(
           child: ListView(
@@ -165,18 +173,23 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
-                for (final artist in artists)
+                for (final artistKey in artists)
                   _LibraryRow(
                     Icons.person_rounded,
-                    tracksByArtist[artist]!.first.color,
-                    artist,
-                    '${tracksByArtist[artist]!.length} треков',
-                    networkImageUrl: tracksByArtist[artist]!.first.imageUrl,
+                    tracksByArtist[artistKey]!.first.color,
+                    tracksByArtist[artistKey]!.first.artist,
+                    '${tracksByArtist[artistKey]!.length} треков',
+                    networkImageUrl:
+                        tracksByArtist[artistKey]!.first.artistImageUrl ??
+                        tracksByArtist[artistKey]!.first.imageUrl,
                     onTapAt: (position) => _openCollection(
                       context,
-                      artist,
-                      tracksByArtist[artist]!,
+                      tracksByArtist[artistKey]!.first.artist,
+                      tracksByArtist[artistKey]!,
                       position,
+                      imageUrl:
+                          tracksByArtist[artistKey]!.first.artistImageUrl ??
+                          tracksByArtist[artistKey]!.first.imageUrl,
                     ),
                   ),
               ] else ...[
@@ -185,18 +198,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
-                for (final album in albums)
+                for (final albumKey in albums)
                   _LibraryRow(
                     Icons.album_rounded,
-                    tracksByAlbum[album]!.first.color,
-                    album,
-                    '${tracksByAlbum[album]!.length} треков · ${tracksByAlbum[album]!.first.artist}',
-                    networkImageUrl: tracksByAlbum[album]!.first.imageUrl,
+                    tracksByAlbum[albumKey]!.first.color,
+                    tracksByAlbum[albumKey]!.first.album,
+                    '${tracksByAlbum[albumKey]!.first.albumTrackCount ?? tracksByAlbum[albumKey]!.length} треков · ${tracksByAlbum[albumKey]!.first.artist}',
+                    networkImageUrl: tracksByAlbum[albumKey]!.first.imageUrl,
                     onTapAt: (position) => _openCollection(
                       context,
-                      album,
-                      tracksByAlbum[album]!,
+                      tracksByAlbum[albumKey]!.first.album,
+                      tracksByAlbum[albumKey]!,
                       position,
+                      imageUrl: tracksByAlbum[albumKey]!.first.imageUrl,
+                      trackCount:
+                          tracksByAlbum[albumKey]!.first.albumTrackCount,
                     ),
                   ),
               ],
@@ -230,13 +246,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     BuildContext context,
     String title,
     List<PlayerTrack> tracks,
-    Offset tapPosition,
-  ) {
+    Offset tapPosition, {
+    String? imageUrl,
+    int? trackCount,
+  }) {
     final backButtonKey = GlobalKey();
     context.pushCircleReveal(
       page: CatalogCollectionScreen(
         title: title,
         tracks: tracks,
+        imageUrl: imageUrl,
+        trackCount: trackCount,
         backButtonKey: backButtonKey,
       ),
       tapPosition: tapPosition,

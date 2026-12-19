@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:just_audio/just_audio.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
 
@@ -19,6 +20,10 @@ class PlayerTrack {
     this.deezerId,
     this.previewUrl,
     this.deezerLink,
+    this.artistImageUrl,
+    this.deezerArtistId,
+    this.deezerAlbumId,
+    this.albumTrackCount,
   });
 
   final String title;
@@ -31,6 +36,15 @@ class PlayerTrack {
   final int? deezerId;
   final String? previewUrl;
   final String? deezerLink;
+  final String? artistImageUrl;
+  final int? deezerArtistId;
+  final int? deezerAlbumId;
+  final int? albumTrackCount;
+
+  Duration get playbackDuration =>
+      previewUrl != null && previewUrl!.isNotEmpty
+          ? const Duration(seconds: 30)
+          : duration;
 }
 
 class MusicPlaylist {
@@ -71,81 +85,51 @@ class PlayerController extends ChangeNotifier {
   static const String favoritesPlaylistId = 'system_favorites';
   static const String downloadsPlaylistId = 'system_downloads';
   static const String _playlistStorageKey = 'flowly.playlists.v1';
+  static const String _recentSearchesKey = 'flowly.search.history.v1';
+  static const String _recentSearchTracksKey = 'flowly.search.tracks.v1';
+  static const String _recentlyPlayedKey = 'flowly.recently.played.v1';
 
-  static List<PlayerTrack> catalog = [
-    PlayerTrack(
-      title: 'Midnight Flow',
-      artist: 'Unknown Artist',
-      album: 'Midnight Flow — Single',
-      color: Color(0xFF51416D),
-      icon: Icons.music_note_rounded,
-      duration: Duration(minutes: 3, seconds: 45),
-    ),
-    PlayerTrack(
-      title: 'Afterlife',
-      artist: 'Ed Sheeran',
-      album: 'Afterlife — Single',
-      color: Color(0xFF1C6788),
-      icon: Icons.water_rounded,
-      duration: Duration(minutes: 3, seconds: 45),
-    ),
-    PlayerTrack(
-      title: 'Someone You Loved',
-      artist: 'Lewis Capaldi',
-      album: 'Divinely Uninspired to a Hellish Extent',
-      color: Color(0xFFB52F17),
-      icon: Icons.person_rounded,
-      duration: Duration(minutes: 3, seconds: 2),
-    ),
-    PlayerTrack(
-      title: 'Night Drive',
-      artist: 'Kavinsky',
-      album: 'OutRun',
-      color: Color(0xFF112A45),
-      icon: Icons.directions_car_rounded,
-      duration: Duration(minutes: 4, seconds: 12),
-    ),
-    PlayerTrack(
-      title: 'The Night We Met',
-      artist: 'Lord Huron',
-      album: 'Strange Trails',
-      color: Color(0xFF393943),
-      icon: Icons.nightlight_round,
-      duration: Duration(minutes: 3, seconds: 28),
-    ),
-    PlayerTrack(
-      title: 'Chill Bill',
-      artist: 'Rob Stone',
-      album: 'Chill Bill — Single',
-      color: Color(0xFF4C171D),
-      icon: Icons.person_rounded,
-      duration: Duration(minutes: 3, seconds: 17),
-    ),
-    PlayerTrack(
-      title: 'As It Was',
-      artist: 'Harry Styles',
-      album: 'Harry’s House',
-      color: Color(0xFF332947),
-      icon: Icons.door_front_door_rounded,
-      duration: Duration(minutes: 2, seconds: 47),
-    ),
-    PlayerTrack(
-      title: 'Sweater Weather',
-      artist: 'The Neighbourhood',
-      album: 'I Love You.',
-      color: Color(0xFF34423A),
-      icon: Icons.forest_rounded,
-      duration: Duration(minutes: 4),
-    ),
-  ];
+  // Real catalog entries are loaded from Deezer. No fabricated demo tracks.
+  static List<PlayerTrack> catalog = <PlayerTrack>[];
 
   int _currentIndex = 0;
-  PlayerTrack _currentTrack = catalog.first;
+  PlayerTrack _currentTrack = const PlayerTrack(
+    title: '',
+    artist: '',
+    album: '',
+    color: Color(0xFF252830),
+    icon: Icons.music_note_rounded,
+    duration: Duration.zero,
+  );
   bool _isPlaying = false;
   double _progress = 0;
-  Timer? _playbackTimer;
   bool _initialized = false;
-  bool _externalPlaybackClock = false;
+  bool _hasAudioSource = false;
+  int _audioRequest = 0;
+  String? _playbackError;
+  final AudioPlayer _audioPlayer = AudioPlayer();
+  final List<String> _recentSearchQueries = <String>[];
+  final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
+  final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
+
+  PlayerController._() {
+    _audioPlayer.playerStateStream.listen((state) {
+      _isPlaying = state.playing;
+      if (state.processingState == ProcessingState.completed) {
+        _isPlaying = false;
+        _progress = 1;
+      }
+      notifyListeners();
+    });
+    _audioPlayer.positionStream.listen((position) {
+      final duration = _audioPlayer.duration ?? _currentTrack.playbackDuration;
+      if (duration.inMilliseconds > 0) {
+        _progress = (position.inMilliseconds / duration.inMilliseconds)
+            .clamp(0.0, 1.0).toDouble();
+        notifyListeners();
+      }
+    });
+  }
   List<MusicPlaylist> _playlists = [
     MusicPlaylist(id: favoritesPlaylistId, name: 'Избранное', isSystem: true),
     MusicPlaylist(id: downloadsPlaylistId, name: 'Скачанные', isSystem: true),
@@ -157,23 +141,128 @@ class PlayerController extends ChangeNotifier {
         (track) => _sameTrack(track, _currentTrack),
       ) ?? false;
   double get progress => _progress;
+  String? get playbackError => _playbackError;
   List<MusicPlaylist> get playlists =>
       List<MusicPlaylist>.unmodifiable(_playlists);
+  List<String> get recentSearchQueries =>
+      List<String>.unmodifiable(_recentSearchQueries);
+  List<PlayerTrack> get recentSearchTracks =>
+      List<PlayerTrack>.unmodifiable(_recentSearchTracks);
+  List<PlayerTrack> get recentlyPlayed =>
+      List<PlayerTrack>.unmodifiable(_recentlyPlayed);
 
-  void setExternalPlaybackClock(bool enabled) {
-    if (_externalPlaybackClock == enabled) return;
-    _externalPlaybackClock = enabled;
-    if (enabled) {
-      _playbackTimer?.cancel();
-      _playbackTimer = null;
-    } else if (_isPlaying) {
-      _startPlaybackTimer();
+  // Compatibility with the player widget; timing comes from just_audio.
+  void setExternalPlaybackClock(bool enabled) {}
+  void setExternalProgress(double value) => seek(value);
+
+  Future<void> recordSearchQuery(String query) async {
+    final clean = query.trim();
+    if (clean.isEmpty) return;
+    _recentSearchQueries.removeWhere(
+      (item) => item.toLowerCase() == clean.toLowerCase(),
+    );
+    _recentSearchQueries.insert(0, clean);
+    if (_recentSearchQueries.length > 12) _recentSearchQueries.removeLast();
+    notifyListeners();
+    await _persistHistory();
+  }
+
+  Future<void> clearSearchQueries() async {
+    _recentSearchQueries.clear();
+    notifyListeners();
+    await _persistHistory();
+  }
+
+  Future<void> recordSelectedSearchTrack(PlayerTrack track) async {
+    _recentSearchTracks.removeWhere((item) =>
+        item.deezerId != null && item.deezerId == track.deezerId);
+    _recentSearchTracks.removeWhere((item) =>
+        item.deezerId == null &&
+        item.title == track.title &&
+        item.artist == track.artist);
+    _recentSearchTracks.insert(0, track);
+    if (_recentSearchTracks.length > 20) _recentSearchTracks.removeLast();
+    notifyListeners();
+    await _persistHistory();
+  }
+
+  Future<void> _recordRecentlyPlayed(PlayerTrack track) async {
+    _recentlyPlayed.removeWhere((item) =>
+        item.deezerId != null && item.deezerId == track.deezerId);
+    _recentlyPlayed.removeWhere((item) =>
+        item.deezerId == null &&
+        item.title == track.title &&
+        item.artist == track.artist);
+    _recentlyPlayed.insert(0, track);
+    if (_recentlyPlayed.length > 20) _recentlyPlayed.removeLast();
+    await _persistHistory();
+  }
+
+  Map<String, Object?> _trackToJson(PlayerTrack track) => <String, Object?>{
+    'title': track.title,
+    'artist': track.artist,
+    'album': track.album,
+    'duration': track.duration.inSeconds,
+    'imageUrl': track.imageUrl,
+    'previewUrl': track.previewUrl,
+    'deezerId': track.deezerId,
+    'deezerLink': track.deezerLink,
+    'artistImageUrl': track.artistImageUrl,
+    'deezerArtistId': track.deezerArtistId,
+    'deezerAlbumId': track.deezerAlbumId,
+    'albumTrackCount': track.albumTrackCount,
+  };
+
+  PlayerTrack? _trackFromJson(dynamic raw) {
+    if (raw is! Map) return null;
+    final title = (raw['title'] ?? '').toString();
+    final artist = (raw['artist'] ?? '').toString();
+    if (title.isEmpty || artist.isEmpty) return null;
+    int? intValue(dynamic value) => value is num ? value.toInt() : null;
+    return PlayerTrack(
+      title: title,
+      artist: artist,
+      album: (raw['album'] ?? '').toString(),
+      color: const Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(seconds: intValue(raw['duration']) ?? 0),
+      imageUrl: raw['imageUrl']?.toString(),
+      previewUrl: raw['previewUrl']?.toString(),
+      deezerId: intValue(raw['deezerId']),
+      deezerLink: raw['deezerLink']?.toString(),
+      artistImageUrl: raw['artistImageUrl']?.toString(),
+      deezerArtistId: intValue(raw['deezerArtistId']),
+      deezerAlbumId: intValue(raw['deezerAlbumId']),
+      albumTrackCount: intValue(raw['albumTrackCount']),
+    );
+  }
+
+  List<PlayerTrack> _readStoredTracks(String? encoded) {
+    if (encoded == null || encoded.isEmpty) return <PlayerTrack>[];
+    try {
+      final decoded = jsonDecode(encoded);
+      if (decoded is! List) return <PlayerTrack>[];
+      return decoded.map(_trackFromJson).whereType<PlayerTrack>().toList();
+    } catch (_) {
+      return <PlayerTrack>[];
     }
   }
 
-  void setExternalProgress(double value) {
-    _progress = value.clamp(0.0, 1.0).toDouble();
-    notifyListeners();
+  Future<void> _persistHistory() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setStringList(_recentSearchesKey, _recentSearchQueries);
+      await preferences.setString(
+        _recentSearchTracksKey,
+        jsonEncode(_recentSearchTracks.map(_trackToJson).toList()),
+      );
+      await preferences.setString(
+        _recentlyPlayedKey,
+        jsonEncode(_recentlyPlayed.map(_trackToJson).toList()),
+      );
+    } catch (_) {
+      // Keep the in-memory history if local storage is unavailable.
+    }
   }
 
   MusicPlaylist? playlistById(String id) {
@@ -276,14 +365,27 @@ class PlayerController extends ChangeNotifier {
     await _persistPlaylists();
   }
 
-  bool _sameTrack(PlayerTrack first, PlayerTrack second) =>
-      first.title == second.title && first.artist == second.artist;
+  bool _sameTrack(PlayerTrack first, PlayerTrack second) {
+    if (first.deezerId != null && second.deezerId != null) {
+      return first.deezerId == second.deezerId;
+    }
+    return first.title == second.title && first.artist == second.artist;
+  }
 
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
     try {
       final preferences = await SharedPreferences.getInstance();
+      _recentSearchQueries
+        ..clear()
+        ..addAll(preferences.getStringList(_recentSearchesKey) ?? const <String>[]);
+      _recentSearchTracks
+        ..clear()
+        ..addAll(_readStoredTracks(preferences.getString(_recentSearchTracksKey)));
+      _recentlyPlayed
+        ..clear()
+        ..addAll(_readStoredTracks(preferences.getString(_recentlyPlayedKey)));
       final encoded = preferences.getString(_playlistStorageKey);
       if (encoded != null) {
         final decoded = jsonDecode(encoded);
@@ -303,12 +405,8 @@ class PlayerController extends ChangeNotifier {
                 final title = saved['title'];
                 final artist = saved['artist'];
                 if (title is! String || artist is! String) continue;
-                for (final track in catalog) {
-                  if (track.title == title && track.artist == artist) {
-                    tracks.add(track);
-                    break;
-                  }
-                }
+                final restored = _trackFromJson(saved);
+                if (restored != null) tracks.add(restored);
               }
             }
             loaded.add(MusicPlaylist(
@@ -339,11 +437,17 @@ class PlayerController extends ChangeNotifier {
             duration: Duration(seconds: item.durationSeconds),
             imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
             deezerId: item.id,
-            previewUrl: item.previewUrl,
+            previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
             deezerLink: item.link,
+            artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
+            deezerArtistId: item.artistId,
+            deezerAlbumId: item.albumId,
+            albumTrackCount: item.albumTrackCount,
           )).toList(growable: false);
           _currentIndex = 0;
-          _currentTrack = catalog.first;
+          if (_currentTrack.title.isEmpty && catalog.isNotEmpty) {
+            _currentTrack = catalog.first;
+          }
           _progress = 0;
         }
       } catch (_) {
@@ -388,10 +492,7 @@ class PlayerController extends ChangeNotifier {
         'name': playlist.name,
         'isSystem': playlist.isSystem,
         if (playlist.coverPath != null) 'coverPath': playlist.coverPath!,
-        'tracks': playlist.tracks.map((track) => <String, String>{
-          'title': track.title,
-          'artist': track.artist,
-        }).toList(),
+        'tracks': playlist.tracks.map(_trackToJson).toList(),
       }).toList();
       await store.setString(_playlistStorageKey, jsonEncode(data));
     } catch (_) {
@@ -485,66 +586,80 @@ class PlayerController extends ChangeNotifier {
   }
 
   Duration get position => Duration(
-        seconds: (_currentTrack.duration.inSeconds * _progress).round(),
+        milliseconds:
+            (_currentTrack.playbackDuration.inMilliseconds * _progress).round(),
       );
 
-  void playTrack(PlayerTrack track) {
-    final isSameTrack =
-        track.title == _currentTrack.title &&
-        track.artist == _currentTrack.artist;
-
-    if (isSameTrack) {
-      // A tap on the current track pauses; the next tap resumes from its
-      // current position rather than restarting the song.
-      togglePlay();
+  Future<void> playTrack(PlayerTrack track) async {
+    if (_sameTrack(track, _currentTrack)) {
+      await togglePlay();
       return;
     }
-
     _currentTrack = track;
-    final index = catalog.indexWhere(
-      (item) => item.title == track.title && item.artist == track.artist,
-    );
+    final index = catalog.indexWhere((item) => _sameTrack(item, track));
     if (index >= 0) _currentIndex = index;
     _progress = 0;
-    _isPlaying = true;
-    _startPlaybackTimer();
+    _isPlaying = false;
+    _hasAudioSource = false;
+    _playbackError = null;
     notifyListeners();
+    await _recordRecentlyPlayed(track);
+    await _startPreview(track);
   }
 
-  void togglePlay() {
-    _isPlaying = !_isPlaying;
-    if (_isPlaying) {
-      if (_progress >= 1) _progress = 0;
-      _startPlaybackTimer();
-    } else {
-      _playbackTimer?.cancel();
-      _playbackTimer = null;
-    }
-    notifyListeners();
-  }
-
-  void _startPlaybackTimer() {
-    _playbackTimer?.cancel();
-    if (_externalPlaybackClock || !_isPlaying || _currentTrack.duration.inSeconds <= 0) {
-      _playbackTimer = null;
+  Future<void> _startPreview(PlayerTrack track) async {
+    final url = track.previewUrl;
+    final request = ++_audioRequest;
+    if (url == null || url.isEmpty) {
+      _playbackError = 'Для этого трека Deezer не предоставил preview.';
+      _isPlaying = false;
+      notifyListeners();
       return;
     }
+    try {
+      await _audioPlayer.setUrl(url);
+      if (request != _audioRequest) return;
+      _hasAudioSource = true;
+      _playbackError = null;
+      notifyListeners();
+      _audioPlayer.play().catchError((Object error) {
+        if (request != _audioRequest) return;
+        _playbackError = error.toString();
+        _isPlaying = false;
+        notifyListeners();
+      });
+    } catch (error) {
+      if (request != _audioRequest) return;
+      _hasAudioSource = false;
+      _isPlaying = false;
+      _playbackError = error.toString();
+      notifyListeners();
+    }
+  }
 
-    _playbackTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!_isPlaying) {
-        timer.cancel();
-        _playbackTimer = null;
+  Future<void> togglePlay() async {
+    try {
+      if (_isPlaying) {
+        await _audioPlayer.pause();
         return;
       }
-
-      final durationSeconds = _currentTrack.duration.inSeconds;
-      _progress = (_progress + 1 / durationSeconds).clamp(0.0, 1.0);
-      if (_progress >= 1) {
-        next();
-      } else {
-        notifyListeners();
+      if (_hasAudioSource) {
+        if (_audioPlayer.playerState.processingState == ProcessingState.completed) {
+          await _audioPlayer.seek(Duration.zero);
+        }
+        _audioPlayer.play().catchError((Object error) {
+          _playbackError = error.toString();
+          _isPlaying = false;
+          notifyListeners();
+        });
+        return;
       }
-    });
+      await _startPreview(_currentTrack);
+    } catch (error) {
+      _playbackError = error.toString();
+      _isPlaying = false;
+      notifyListeners();
+    }
   }
 
   void toggleFavorite() {
@@ -556,33 +671,33 @@ class PlayerController extends ChangeNotifier {
   }
 
   void seek(double value) {
-    _progress = value.clamp(0.0, 1.0);
+    _progress = value.clamp(0.0, 1.0).toDouble();
+    if (_hasAudioSource) {
+      final target = Duration(
+        milliseconds:
+            (_currentTrack.playbackDuration.inMilliseconds * _progress).round(),
+      );
+      _audioPlayer.seek(target);
+    }
     notifyListeners();
   }
 
   void next() {
+    if (catalog.isEmpty) return;
     _currentIndex = (_currentIndex + 1) % catalog.length;
-    _currentTrack = catalog[_currentIndex];
-    _progress = 0;
-    _isPlaying = true;
-
-    _startPlaybackTimer();
-    notifyListeners();
+    playTrack(catalog[_currentIndex]);
   }
 
   void previous() {
+    if (catalog.isEmpty) return;
     _currentIndex = (_currentIndex - 1 + catalog.length) % catalog.length;
-    _currentTrack = catalog[_currentIndex];
-    _progress = 0;
-    _isPlaying = true;
-
-    _startPlaybackTimer();
-    notifyListeners();
+    playTrack(catalog[_currentIndex]);
   }
 
   @override
   void dispose() {
-    _playbackTimer?.cancel();
+    _audioRequest++;
+    _audioPlayer.dispose();
     super.dispose();
   }
 }

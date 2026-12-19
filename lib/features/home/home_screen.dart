@@ -16,9 +16,11 @@ class HomeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      bottom: false,
-      child: CustomScrollView(
+    return AnimatedBuilder(
+      animation: PlayerController.instance,
+      builder: (context, _) => SafeArea(
+        bottom: false,
+        child: CustomScrollView(
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
@@ -45,6 +47,7 @@ class HomeScreen extends StatelessWidget {
             sliver: SliverToBoxAdapter(child: _recentSection(context)),
           ),
         ],
+        ),
       ),
     );
   }
@@ -99,37 +102,18 @@ class HomeScreen extends StatelessWidget {
   );
 
   Widget _quickGrid() {
-    final items = [
-      'Избранное',
-      'Скачанные',
-      'Afterlife',
-      'Chill mix',
-      'Night Drive',
-      'Мой микс 01',
-      'Любимые',
-      'As It Was',
-      'В дорогу',
-    ];
-    final playTracks = [
-      PlayerController.catalog[4],
-      PlayerController.catalog[4],
-      PlayerController.catalog[1],
-      PlayerController.catalog[5],
-      PlayerController.catalog[3],
-      PlayerController.catalog[0],
-      PlayerController.catalog[4],
-      PlayerController.catalog[6],
-      PlayerController.catalog[7],
-    ];
+    final recentTracks =
+        PlayerController.instance.recentlyPlayed.take(7).toList();
+    final count = recentTracks.length + 2;
     return LayoutBuilder(builder: (context, constraints) {
-      final spacing = 10.0;
+      const spacing = 10.0;
       final tile = (constraints.maxWidth - spacing * 2) / 3;
       Offset? tapPosition;
       return Wrap(
         spacing: spacing,
         runSpacing: spacing,
         children: [
-          for (var i = 0; i < items.length; i++)
+          for (var i = 0; i < count; i++)
             SizedBox(
               width: tile,
               child: AspectRatio(
@@ -139,14 +123,12 @@ class HomeScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(14),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
-                    onTapDown: (details) =>
-                        tapPosition = details.globalPosition,
+                    onTapDown: (details) => tapPosition = details.globalPosition,
                     onTap: () {
-                      if (i == 0 || i == 1) {
+                      if (i < 2) {
                         final playlistId = i == 0
                             ? PlayerController.favoritesPlaylistId
                             : PlayerController.downloadsPlaylistId;
-                        // Сохраняем постоянный shell и сворачиваем большой плеер.
                         draggablePlayerKey.currentState?.close();
                         final backButtonKey = GlobalKey();
                         context.pushCircleReveal(
@@ -156,35 +138,48 @@ class HomeScreen extends StatelessWidget {
                           ),
                           tapPosition: tapPosition ??
                               Offset(
-                                constraints.maxWidth / 2,
+                                MediaQuery.sizeOf(context).width / 2,
                                 MediaQuery.sizeOf(context).height / 2,
                               ),
                           backButtonKey: backButtonKey,
                           backgroundColor: const Color(0xFF08090B),
                         );
                       } else {
-                        PlayerController.instance.playTrack(playTracks[i]);
+                        PlayerController.instance.playTrack(recentTracks[i - 2]);
                       }
                     },
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        Positioned.fill(
-                          child: playTracks[i].imageUrl == null
-                              ? const FlowLySkeletonBlock(radius: 14)
-                              : Image.network(playTracks[i].imageUrl!, fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => const FlowLySkeletonBlock(radius: 14)),
-                        ),
+                        if (i < 2)
+                          ColoredBox(
+                            color: i == 0
+                                ? const Color(0xFF382337)
+                                : const Color(0xFF20382D),
+                            child: Icon(
+                              i == 0
+                                  ? Icons.favorite_rounded
+                                  : Icons.download_rounded,
+                              size: 34,
+                              color: Colors.white54,
+                            ),
+                          )
+                        else if (recentTracks[i - 2].imageUrl != null)
+                          Image.network(
+                            recentTracks[i - 2].imageUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, __, ___) =>
+                                const FlowLySkeletonBlock(radius: 14),
+                          )
+                        else
+                          const FlowLySkeletonBlock(radius: 14),
                         const Positioned.fill(
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  Color(0xD9000000),
-                                ],
+                                colors: [Colors.transparent, Color(0xD9000000)],
                               ),
                             ),
                           ),
@@ -196,7 +191,11 @@ class HomeScreen extends StatelessWidget {
                             mainAxisAlignment: MainAxisAlignment.end,
                             children: [
                               Text(
-                                items[i],
+                                i == 0
+                                    ? 'Избранное'
+                                    : i == 1
+                                        ? 'Загрузки'
+                                        : recentTracks[i - 2].title,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
@@ -205,6 +204,13 @@ class HomeScreen extends StatelessWidget {
                                   height: 1.15,
                                 ),
                               ),
+                              if (i >= 2)
+                                Text(
+                                  recentTracks[i - 2].artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white70, fontSize: 10),
+                                ),
                             ],
                           ),
                         ),
@@ -220,104 +226,97 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _popularSection() {
-    final tracks = [
-      PlayerController.catalog[1],
-      PlayerController.catalog[2],
-      PlayerController.catalog[3],
-      PlayerController.catalog[4],
-    ];
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      const Padding(
-        padding: EdgeInsets.symmetric(horizontal: 20),
-        child: Text('Популярное', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-      ),
-      const SizedBox(height: 14),
-      SizedBox(
-        height: 172,
-        child: ListView.separated(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          scrollDirection: Axis.horizontal,
-          itemCount: tracks.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 12),
-          itemBuilder: (context, index) {
-            final track = tracks[index];
-            return GestureDetector(
-              onTap: () => PlayerController.instance.playTrack(track),
-              child: SizedBox(
-                width: 172,
-                height: 172,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(18),
-                  child: Stack(
-                    children: [
-                      Positioned.fill(
-                        child: track.imageUrl == null
-                            ? const FlowLySkeletonBlock(radius: 18)
-                            : Image.network(track.imageUrl!, fit: BoxFit.cover,
-                                errorBuilder: (_, __, ___) => const FlowLySkeletonBlock(radius: 18)),
-                      ),
-                      const Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                Colors.transparent,
-                                Color(0xE6101114),
-                              ],
+    final tracks = PlayerController.catalog.take(8).toList();
+    if (tracks.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            'Популярное',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+          ),
+        ),
+        const SizedBox(height: 14),
+        SizedBox(
+          height: 172,
+          child: ListView.separated(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            scrollDirection: Axis.horizontal,
+            itemCount: tracks.length,
+            separatorBuilder: (_, __) => const SizedBox(width: 12),
+            itemBuilder: (context, index) {
+              final track = tracks[index];
+              return GestureDetector(
+                onTap: () => PlayerController.instance.playTrack(track),
+                child: SizedBox(
+                  width: 172,
+                  height: 172,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18),
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: track.imageUrl == null
+                              ? const FlowLySkeletonBlock(radius: 18)
+                              : Image.network(
+                                  track.imageUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) =>
+                                      const FlowLySkeletonBlock(radius: 18),
+                                ),
+                        ),
+                        const Positioned.fill(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  Color(0xE6101114),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: .10),
-                            ),
-                            borderRadius: BorderRadius.circular(18),
+                        Positioned(
+                          left: 14,
+                          right: 12,
+                          bottom: 14,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                track.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                track.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: _muted, fontSize: 13),
+                              ),
+                            ],
                           ),
                         ),
-                      ),
-                      Positioned(
-                        left: 14,
-                        right: 12,
-                        bottom: 14,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              track.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              track.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: _muted,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
-      ),
-    ]);
+      ],
+    );
   }
 
   Widget _mixSection() {
@@ -382,66 +381,86 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _recentSection(BuildContext context) {
-    final songs = [
-      PlayerController.catalog[4],
-      PlayerController.catalog[5],
-      PlayerController.catalog[6],
-      PlayerController.catalog[7],
-    ];
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _sectionTitle('Недавно прослушано'),
-      const SizedBox(height: 8),
-      for (final song in songs)
-        ListTile(
-          onTap: () => PlayerController.instance.playTrack(song),
-          contentPadding: EdgeInsets.zero,
-          leading: song.imageUrl == null
-              ? const FlowLyArtworkSkeleton(size: 54, radius: 10)
-              : ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Image.network(song.imageUrl!, width: 54, height: 54, fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const FlowLyArtworkSkeleton(size: 54, radius: 10)),
-                ),
-          title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
-          subtitle: Text(song.artist, style: const TextStyle(color: _muted, fontSize: 13)),
-          trailing: PopupMenuButton<String>(
-            tooltip: 'Действия с треком',
-            icon: const Icon(Icons.more_vert_rounded, color: _muted),
-            onSelected: (value) async {
-              final player = PlayerController.instance;
-              if (value == 'favorite') {
-                final favorites = player.playlistById(
-                  PlayerController.favoritesPlaylistId,
-                );
-                final exists = favorites?.tracks.any(
-                  (track) =>
-                      track.title == song.title && track.artist == song.artist,
-                ) ?? false;
-                if (exists) {
-                  await player.removeTrackFromPlaylist(
+    final songs = PlayerController.instance.recentlyPlayed.take(8).toList();
+    if (songs.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _sectionTitle('Недавно прослушано'),
+        const SizedBox(height: 8),
+        for (final song in songs)
+          ListTile(
+            onTap: () => PlayerController.instance.playTrack(song),
+            contentPadding: EdgeInsets.zero,
+            leading: song.imageUrl == null
+                ? const FlowLyArtworkSkeleton(size: 54, radius: 10)
+                : ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: Image.network(
+                      song.imageUrl!,
+                      width: 54,
+                      height: 54,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) =>
+                          const FlowLyArtworkSkeleton(size: 54, radius: 10),
+                    ),
+                  ),
+            title: Text(
+              song.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
+            subtitle: Text(
+              song.artist,
+              style: const TextStyle(color: _muted, fontSize: 13),
+            ),
+            trailing: PopupMenuButton<String>(
+              tooltip: 'Действия с треком',
+              icon: const Icon(Icons.more_vert_rounded, color: _muted),
+              onSelected: (value) async {
+                final player = PlayerController.instance;
+                if (value == 'favorite') {
+                  final favorites = player.playlistById(
                     PlayerController.favoritesPlaylistId,
-                    song,
                   );
-                } else {
-                  await player.addTrackToPlaylist(
-                    PlayerController.favoritesPlaylistId,
-                    song,
-                  );
+                  final exists = favorites?.tracks.any(
+                    (track) =>
+                        track.title == song.title && track.artist == song.artist,
+                  ) ?? false;
+                  if (exists) {
+                    await player.removeTrackFromPlaylist(
+                      PlayerController.favoritesPlaylistId,
+                      song,
+                    );
+                  } else {
+                    await player.addTrackToPlaylist(
+                      PlayerController.favoritesPlaylistId,
+                      song,
+                    );
+                  }
+                } else if (value == 'playlist') {
+                  await showSaveTrackToPlaylistSheet(context, song);
+                } else if (value == 'play') {
+                  await player.playTrack(song);
+                  draggablePlayerKey.currentState?.open();
                 }
-              } else if (value == 'playlist') {
-                await showSaveTrackToPlaylistSheet(context, song);
-              } else if (value == 'play') {
-                player.playTrack(song);
-                draggablePlayerKey.currentState?.open();
-              }
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'favorite', child: Text('Добавить / убрать из избранного')),
-              PopupMenuItem(value: 'playlist', child: Text('Добавить / убрать в плейлисте')),
-              PopupMenuItem(value: 'play', child: Text('Открыть плеер')),
-            ],
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'favorite',
+                  child: Text('Добавить / убрать из избранного'),
+                ),
+                PopupMenuItem(
+                  value: 'playlist',
+                  child: Text('Добавить / убрать в плейлисте'),
+                ),
+                PopupMenuItem(value: 'play', child: Text('Открыть плеер')),
+              ],
+            ),
           ),
-        ),
-    ]);
+      ],
+    );
   }
+}  }
 }

@@ -11,11 +11,15 @@ class CatalogCollectionScreen extends StatelessWidget {
     super.key,
     required this.title,
     required this.tracks,
+    this.imageUrl,
+    this.trackCount,
     this.backButtonKey,
   });
 
   final String title;
   final List<PlayerTrack> tracks;
+  final String? imageUrl;
+  final int? trackCount;
   final GlobalKey? backButtonKey;
 
   @override
@@ -66,9 +70,9 @@ class CatalogCollectionScreen extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (tracks.isNotEmpty && tracks.first.imageUrl != null)
+                    if (imageUrl != null && imageUrl!.isNotEmpty)
                       Image.network(
-                        tracks.first.imageUrl!,
+                        imageUrl!,
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                       ),
@@ -98,7 +102,7 @@ class CatalogCollectionScreen extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                 child: Text(
-                  '${tracks.length} треков',
+                  '${trackCount ?? tracks.length} треков',
                   style: const TextStyle(color: Colors.white60),
                 ),
               ),

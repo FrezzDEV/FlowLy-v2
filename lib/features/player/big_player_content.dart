@@ -67,7 +67,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
 
   PlayerController get _player => widget.player;
   double get _durationSeconds =>
-      math.max(1.0, _track.playerTrack.duration.inMilliseconds / 1000.0);
+      math.max(1.0, _track.playerTrack.playbackDuration.inMilliseconds / 1000.0);
 
   Track _trackFor(PlayerTrack source) => Track(
         source.title,
@@ -178,21 +178,10 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     final dt = (elapsed - previous).inMicroseconds / 1000000.0;
     if (dt <= 0) return;
 
-    final previousWholeSecond = _t.floor();
-    if (_player.isPlaying) {
-      _t += dt;
-      if (_t >= _durationSeconds) {
-        _player.next();
-        return;
-      }
-    }
-
+    _t = (_player.progress * _durationSeconds)
+        .clamp(0.0, _durationSeconds).toDouble();
     _shown += (_t - _shown) * math.min(1.0, dt * 12.0).toDouble();
     _shownPosition.value = _shown.clamp(0.0, _durationSeconds).toDouble();
-
-    if (_player.isPlaying && _t.floor() != previousWholeSecond) {
-      _player.setExternalProgress(_t / _durationSeconds);
-    }
   }
 
   void _handlePlayerChanged() {
@@ -433,7 +422,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     _t = (value * _durationSeconds).clamp(0.0, _durationSeconds).toDouble();
     _shown = _t;
     _shownPosition.value = _shown;
-    _player.setExternalProgress(value.clamp(0.0, 1.0).toDouble());
+    _player.seek(value.clamp(0.0, 1.0).toDouble());
   }
 
   static String _formatSeconds(double value) {
@@ -503,6 +492,19 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                         fontSize: 16,
                       ),
                     ),
+                    if (_player.playbackError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 5),
+                        child: Text(
+                          _player.playbackError!,
+                          style: const TextStyle(
+                            color: Colors.white54,
+                            fontSize: 11,
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
                   ],
                 ),
               ),

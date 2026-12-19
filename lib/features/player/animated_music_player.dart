@@ -12,9 +12,28 @@ class AlbumCover extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) => FlowLySkeletonBlock(
+  Widget build(BuildContext context) {
+    final url = track.imageUrl;
+    if (url == null || url.isEmpty) {
+      return FlowLySkeletonBlock(
         width: size,
         height: size,
         radius: size * 0.08,
       );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(size * 0.08),
+      child: Image.network(
+        url,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => FlowLySkeletonBlock(
+          width: size,
+          height: size,
+          radius: size * 0.08,
+        ),
+      ),
+    );
+  }
 }

@@ -19,6 +19,7 @@ class _SearchScreenState extends State<SearchScreen> {
   bool _loading = false;
   String? _error;
   int _request = 0;
+  PlayerController get _player => PlayerController.instance;
 
   @override
   void dispose() {
@@ -31,6 +32,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounce?.cancel();
     final query = value.trim();
     if (query.isEmpty) {
+      _request++;
       setState(() {
         _results = const [];
         _loading = false;
@@ -44,6 +46,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _loading = true;
         _error = null;
       });
+      await _player.recordSearchQuery(query);
       try {
         final results = await DeezerService.instance.searchTracks(query);
         if (!mounted || requestId != _request) return;
@@ -55,7 +58,7 @@ class _SearchScreenState extends State<SearchScreen> {
         if (!mounted || requestId != _request) return;
         setState(() {
           _loading = false;
-          _error = 'Не удалось получить результаты Deezer. Попробуй ещё раз.';
+          _error = 'Не удалось загрузить результаты. Проверь подключение.';
         });
       }
     });
@@ -70,85 +73,171 @@ class _SearchScreenState extends State<SearchScreen> {
         duration: Duration(seconds: item.durationSeconds),
         imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
         deezerId: item.id,
-        previewUrl: item.previewUrl,
+        previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
         deezerLink: item.link,
+        artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
+        deezerArtistId: item.artistId,
+        deezerAlbumId: item.albumId,
+        albumTrackCount: item.albumTrackCount,
+      );
+
+  Widget _trackTile(PlayerTrack track, {bool searched = false}) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: ClipRRect(
+          borderRadius: BorderRadius.circular(9),
+          child: track.imageUrl == null
+              ? const SizedBox(
+                  width: 50,
+                  height: 50,
+                  child: ColoredBox(
+                    color: Color(0xFF252830),
+                    child: Icon(Icons.music_note_rounded),
+                  ),
+                )
+              : Image.network(
+                  track.imageUrl!,
+                  width: 50,
+                  height: 50,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => const SizedBox(
+                    width: 50,
+                    height: 50,
+                    child: ColoredBox(
+                      color: Color(0xFF252830),
+                      child: Icon(Icons.music_note_rounded),
+                    ),
+                  ),
+                ),
+        ),
+        title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(color: Colors.white54),
+        ),
+        onTap: () async {
+          if (searched) await _player.recordSelectedSearchTrack(track);
+          await _player.playTrack(track);
+        },
+        trailing: const Icon(Icons.play_arrow_rounded),
       );
 
   @override
-  Widget build(BuildContext context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                controller: _controller,
-                onChanged: _search,
-                decoration: InputDecoration(
-                  hintText: 'Треки, исполнители, альбомы',
-                  prefixIcon: const Icon(Icons.search_rounded),
-                  suffixIcon: IconButton(
-                    onPressed: () {
-                      _controller.clear();
-                      _search('');
-                    },
-                    icon: const Icon(Icons.close_rounded),
-                  ),
-                  filled: true,
-                  fillColor: const Color(0xFF191B1F),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-              if (_controller.text.isEmpty)
-                const Expanded(
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.search_rounded, size: 48, color: Colors.white30),
-                        SizedBox(height: 12),
-                        Text('Найди музыку', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                        SizedBox(height: 6),
-                        Text('Поиск по каталогу Deezer', textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
-                      ],
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _player,
+        builder: (context, _) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: _controller,
+                  onChanged: _search,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: _search,
+                  decoration: InputDecoration(
+                    hintText: 'Треки, исполнители, альбомы',
+                    prefixIcon: const Icon(Icons.search_rounded),
+                    suffixIcon: IconButton(
+                      onPressed: () {
+                        _controller.clear();
+                        _search('');
+                      },
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                    filled: true,
+                    fillColor: const Color(0xFF191B1F),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      borderSide: BorderSide.none,
                     ),
                   ),
-                )
-              else if (_loading)
-                const Expanded(child: Center(child: CircularProgressIndicator()))
-              else if (_error != null)
-                Expanded(child: Center(child: Text(_error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60))))
-              else if (_results.isEmpty)
-                const Expanded(child: Center(child: Text('Ничего не найдено', style: TextStyle(color: Colors.white60))))
-              else
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: _results.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white10),
-                    itemBuilder: (context, index) {
-                      final item = _results[index];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(9),
-                          child: item.albumCoverUrl.isEmpty
-                              ? const SizedBox(width: 50, height: 50, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.music_note_rounded)))
-                              : Image.network(item.albumCoverUrl, width: 50, height: 50, fit: BoxFit.cover,
-                                  errorBuilder: (_, __, ___) => const SizedBox(width: 50, height: 50, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.music_note_rounded)))),
-                        ),
-                        title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                        subtitle: Text('${item.artist} · ${item.album}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)),
-                        onTap: () => PlayerController.instance.playTrack(_toPlayerTrack(item)),
-                        trailing: const Icon(Icons.play_arrow_rounded),
-                      );
-                    },
-                  ),
                 ),
-            ],
+                const SizedBox(height: 16),
+                if (_controller.text.isEmpty)
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        if (_player.recentSearchQueries.isNotEmpty) ...[
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text(
+                                  'Недавние запросы',
+                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                              TextButton(
+                                onPressed: _player.clearSearchQueries,
+                                child: const Text('Очистить', style: TextStyle(color: Colors.white54)),
+                              ),
+                            ],
+                          ),
+                          for (final query in _player.recentSearchQueries)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(Icons.history_rounded, color: Colors.white54),
+                              title: Text(query, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              trailing: const Icon(Icons.north_west_rounded, color: Colors.white38, size: 18),
+                              onTap: () {
+                                _controller.text = query;
+                                _controller.selection = TextSelection.collapsed(offset: query.length);
+                                _search(query);
+                              },
+                            ),
+                        ],
+                        if (_player.recentSearchTracks.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          const Text('Выбранные из поиска', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                          const SizedBox(height: 8),
+                          for (final track in _player.recentSearchTracks)
+                            _trackTile(track),
+                        ],
+                        if (_player.recentSearchQueries.isEmpty &&
+                            _player.recentSearchTracks.isEmpty)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 80),
+                            child: Center(
+                              child: Text(
+                                'Введи название трека или исполнителя',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: Colors.white54),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  )
+                else if (_loading)
+                  const Expanded(child: Center(child: CircularProgressIndicator()))
+                else if (_error != null)
+                  Expanded(
+                    child: Center(
+                      child: Text(_error!, textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white60)),
+                    ),
+                  )
+                else if (_results.isEmpty)
+                  const Expanded(
+                    child: Center(
+                      child: Text('Ничего не найдено', style: TextStyle(color: Colors.white60)),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: _results.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white10),
+                      itemBuilder: (context, index) => _trackTile(
+                        _toPlayerTrack(_results[index]),
+                        searched: true,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       );

@@ -31,6 +31,34 @@ Future<void> pumpUi(WidgetTester tester) async {
 
 void main() {
   SharedPreferences.setMockInitialValues({});
+  setUpAll(() {
+    PlayerController.catalog = [
+      const PlayerTrack(
+        title: 'Test Track One',
+        artist: 'Test Artist',
+        album: 'Test Album',
+        color: Color(0xFF343943),
+        icon: Icons.music_note_rounded,
+        duration: Duration(minutes: 3),
+      ),
+      const PlayerTrack(
+        title: 'Test Track Two',
+        artist: 'Test Artist',
+        album: 'Test Album',
+        color: Color(0xFF343943),
+        icon: Icons.music_note_rounded,
+        duration: Duration(minutes: 3),
+      ),
+      const PlayerTrack(
+        title: 'Test Track Three',
+        artist: 'Another Artist',
+        album: 'Another Album',
+        color: Color(0xFF343943),
+        icon: Icons.music_note_rounded,
+        duration: Duration(minutes: 3),
+      ),
+    ];
+  });
   testWidgets('FlowLy opens on home and navigation changes tabs', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
 
@@ -90,26 +118,14 @@ void main() {
     expect(find.text('Твои любимые треки'), findsOneWidget);
   });
 
-  testWidgets('tapping the currently playing track pauses and resumes it', (tester) async {
+  testWidgets('track without a Deezer preview does not fake playback', (tester) async {
     final player = PlayerController.instance;
-    if (player.isPlaying) player.togglePlay();
+    final track = PlayerController.catalog.first;
+    await player.playTrack(track);
 
-    final current = player.currentTrack;
-    final track = PlayerController.catalog.firstWhere(
-      (item) => item.title != current.title || item.artist != current.artist,
-    );
-    player.playTrack(track);
-    expect(player.isPlaying, isTrue);
-
-    player.seek(0.4);
-    player.playTrack(track);
+    expect(player.currentTrack.title, track.title);
     expect(player.isPlaying, isFalse);
-    expect(player.progress, closeTo(0.4, 0.02));
-
-    player.playTrack(track);
-    expect(player.isPlaying, isTrue);
-    expect(player.progress, closeTo(0.4, 0.02));
-    player.togglePlay();
+    expect(player.playbackError, contains('preview'));
   });
 
   testWidgets('profile accent defaults to white', (tester) async {

@@ -10,6 +10,10 @@ class DeezerTrackData {
     required this.album,
     required this.durationSeconds,
     required this.albumCoverUrl,
+    required this.artistImageUrl,
+    required this.artistId,
+    required this.albumId,
+    required this.albumTrackCount,
     required this.previewUrl,
     required this.link,
   });
@@ -20,16 +24,21 @@ class DeezerTrackData {
   final String album;
   final int durationSeconds;
   final String albumCoverUrl;
+  final String artistImageUrl;
+  final int? artistId;
+  final int? albumId;
+  final int? albumTrackCount;
   final String previewUrl;
   final String link;
 }
 
 class DeezerService {
   DeezerService._();
+
   static final DeezerService instance = DeezerService._();
   static const _baseUrl = 'https://api.deezer.com';
 
-  Future<List<DeezerTrackData>> fetchChart({int limit = 30}) async {
+  Future<List<DeezerTrackData>> fetchChart({int limit = 40}) async {
     final uri = Uri.parse('$_baseUrl/chart/0/tracks')
         .replace(queryParameters: {'limit': '$limit'});
     final response = await http.get(uri).timeout(const Duration(seconds: 15));
@@ -39,10 +48,14 @@ class DeezerService {
     return _parseTrackList(response.body);
   }
 
-  Future<List<DeezerTrackData>> searchTracks(String query, {int limit = 25}) async {
-    if (query.trim().isEmpty) return const [];
+  Future<List<DeezerTrackData>> searchTracks(
+    String query, {
+    int limit = 25,
+  }) async {
+    final cleanQuery = query.trim();
+    if (cleanQuery.isEmpty) return const [];
     final uri = Uri.parse('$_baseUrl/search').replace(
-      queryParameters: {'q': query.trim(), 'limit': '$limit'},
+      queryParameters: {'q': cleanQuery, 'limit': '$limit'},
     );
     final response = await http.get(uri).timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
@@ -58,28 +71,64 @@ class DeezerService {
     }
     final raw = decoded['data'];
     if (raw is! List) return const [];
+
     return raw.whereType<Map<String, dynamic>>().map((item) {
       final artist = item['artist'];
       final album = item['album'];
+      final title = (item['title'] ?? '').toString().trim();
+      final artistName = artist is Map
+          ? (artist['name'] ?? '').toString().trim()
+          : '';
+      final albumName = album is Map
+          ? (album['title'] ?? '').toString().trim()
+          : '';
+      final albumCover = album is Map
+          ? (album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? '')
+              .toString()
+          : '';
+      final artistPicture = artist is Map
+          ? (artist['picture_xl'] ?? artist['picture_big'] ?? artist['picture_medium'] ?? '')
+              .toString()
+          : '';
+      final id = item['id'] is num ? (item['id'] as num).toInt() : 0;
+      final duration = item['duration'] is num
+          ? (item['duration'] as num).toInt()
+          : 0;
+      final artistId = artist is Map && artist['id'] is num
+          ? (artist['id'] as num).toInt()
+          : null;
+      final albumId = album is Map && album['id'] is num
+          ? (album['id'] as num).toInt()
+          : null;
+      final trackCount = album is Map && album['nb_tracks'] is num
+          ? (album['nb_tracks'] as num).toInt()
+          : null;
+
       return DeezerTrackData(
-        id: item['id'] is int ? item['id'] as int : 0,
-        title: item['title']?.toString() ?? 'Unknown track',
-        artist: artist is Map ? artist['name']?.toString() ?? 'Unknown Artist' : 'Unknown Artist',
-        album: album is Map ? album['title']?.toString() ?? 'Single' : 'Single',
-        durationSeconds: item['duration'] is int ? item['duration'] as int : 0,
-        albumCoverUrl: album is Map
-            ? (album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? '').toString()
-            : '',
-        previewUrl: item['preview']?.toString() ?? '',
-        link: item['link']?.toString() ?? '',
+        id: id,
+        title: title,
+        artist: artistName,
+        album: albumName,
+        durationSeconds: duration,
+        albumCoverUrl: albumCover,
+        artistImageUrl: artistPicture,
+        artistId: artistId,
+        albumId: albumId,
+        albumTrackCount: trackCount,
+        previewUrl: (item['preview'] ?? '').toString(),
+        link: (item['link'] ?? '').toString(),
       );
-    }).toList(growable: false);
+    }).where((track) =>
+        track.id > 0 && track.title.isNotEmpty && track.artist.isNotEmpty)
+        .toList(growable: false);
   }
 }
 
 class DeezerApiException implements Exception {
   const DeezerApiException(this.message);
+
   final String message;
+
   @override
   String toString() => message;
 }
