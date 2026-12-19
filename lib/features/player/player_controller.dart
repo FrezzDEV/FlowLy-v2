@@ -1342,6 +1342,10 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _startPreview(PlayerTrack track) async {
+    if (!_isResolvingTrack) {
+      _isResolvingTrack = true;
+      notifyListeners();
+    }
     final request = ++_audioRequest;
     String? url;
     var fullTrack = false;
@@ -1468,6 +1472,8 @@ class PlayerController extends ChangeNotifier {
     }
 
     _refreshingStream = true;
+    _isResolvingTrack = true;
+    notifyListeners();
     final request = ++_audioRequest;
     final resumeAt = _audioPlayer.position;
     try {
@@ -1487,6 +1493,7 @@ class PlayerController extends ChangeNotifier {
       await _audioPlayer.play();
     } catch (error) {
       if (request != _audioRequest) return;
+      _isResolvingTrack = false;
       _playbackError = 'Не удалось обновить аудиопоток: $error';
       _isPlaying = false;
       notifyListeners();
@@ -1498,6 +1505,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> pausePlayback() async {
     if (!_isPlaying && !_isResolvingTrack) return;
     _isResolvingTrack = false;
+    notifyListeners();
     try {
       await _audioPlayer.pause();
     } catch (error) {
@@ -1511,6 +1519,7 @@ class PlayerController extends ChangeNotifier {
     try {
       if (_isPlaying || _isResolvingTrack) {
         _isResolvingTrack = false;
+        notifyListeners();
         await _audioPlayer.pause();
         return;
       }
