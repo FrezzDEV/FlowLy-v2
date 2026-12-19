@@ -169,6 +169,7 @@ jobs:
           import org.schabi.newpipe.extractor.downloader.Request
           import org.schabi.newpipe.extractor.downloader.Response
           import org.schabi.newpipe.extractor.stream.StreamInfo
+          import org.schabi.newpipe.extractor.stream.DeliveryMethod
           import java.net.HttpURLConnection
           import java.net.URL
 
@@ -181,6 +182,9 @@ jobs:
                   connection.requestMethod = request.httpMethod()
                   request.headers().forEach { (name, values) ->
                       values.forEach { value -> connection.addRequestProperty(name, value) }
+                  }
+                  if (request.headers().keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                      connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36")
                   }
                   request.dataToSend()?.let { body ->
                       connection.doOutput = true
@@ -213,7 +217,7 @@ jobs:
                   initialize()
                   val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
                   val stream = info.audioStreams
-                      .filter { it.isUrl && it.content.startsWith("https://") && it.format != null }
+                      .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.content.startsWith("https://") && it.format != null }
                       .sortedWith(compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
                           if (it.format == MediaFormat.M4A) 0 else 1
                       }.thenByDescending { it.averageBitrate })
