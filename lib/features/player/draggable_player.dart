@@ -208,6 +208,7 @@ class DraggableViewState extends State<DraggableView>
         animation: Listenable.merge([_progress, _lyricsProgress, _player]),
       builder: (context, _) {
         final track = _player.currentTrack;
+        if (track.title.isEmpty) return const SizedBox.shrink();
         final size = MediaQuery.sizeOf(context);
         final safeTop = MediaQuery.paddingOf(context).top;
         final safeBottom = MediaQuery.paddingOf(context).bottom;
