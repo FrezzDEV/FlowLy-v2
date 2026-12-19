@@ -41,7 +41,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   String? _loadedTrackId;
   int _activeLine = -1;
   int _request = 0;
-  double _topOverscroll = 0;
   Color _coverAccent = const Color(0xFFE6008D);
   Color _coverAccentSecondary = const Color(0xFF6D28D9);
 
@@ -242,7 +241,13 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
               child: Stack(
             fit: StackFit.expand,
             children: [
-              const ColoredBox(color: Color(0xFF1A0D2E)),
+              ColoredBox(
+                color: Color.lerp(
+                  const Color(0xFF191919),
+                  widget.player.currentTrack.color,
+                  .42,
+                )!,
+              ),
               Positioned(
                 left: -100 + pulse * 24,
                 top: -90 + pulse * 18,
@@ -291,7 +296,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   Widget _lyricLine(LyricsLine line, int index, int active) {
     final distance = active < 0 ? 2 : (index - active).abs();
     final opacity = distance == 0 ? 1.0 : distance == 1 ? .66 : distance == 2 ? .46 : .28;
-    final blur = distance == 1 ? .4 : distance >= 3 ? 1.2 : 0.0;
+    final blur = distance == 1 ? .12 : distance >= 3 ? .4 : 0.0;
     final scale = distance == 0 ? 1.04 : distance == 1 ? .99 : .96;
     final delay = math.min(index, 12) * .018;
     final entrance = ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
@@ -365,27 +370,13 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
             stops: [0, .12, .88, 1],
           ).createShader(bounds),
-          child: NotificationListener<OverscrollNotification>(
-            onNotification: (notification) {
-              if (notification.metrics.extentBefore <= 0 && notification.overscroll < 0) {
-                _topOverscroll += -notification.overscroll;
-                if (_topOverscroll > 34) {
-                  _topOverscroll = 0;
-                  widget.onClose();
-                }
-              } else {
-                _topOverscroll = 0;
-              }
-              return false;
-            },
-            child: ListView(
-              controller: _scroll,
-              physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(24, topInset + 100, 24, MediaQuery.sizeOf(context).height * .48),
-              children: List<Widget>.generate(
-                lyrics.synced.length,
-                (index) => _lyricLine(lyrics.synced[index], index, active),
-              ),
+          child: ListView(
+            controller: _scroll,
+            physics: const ClampingScrollPhysics(),
+            padding: EdgeInsets.fromLTRB(24, topInset + 100, 24, MediaQuery.sizeOf(context).height * .48),
+            children: List<Widget>.generate(
+              lyrics.synced.length,
+              (index) => _lyricLine(lyrics.synced[index], index, active),
             ),
           ),
         );
@@ -423,27 +414,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             ),
           ),
           Positioned.fill(top: top + 70, child: _lyricsContent(top)),
-          Positioned(
-            left: 24, right: 24, bottom: MediaQuery.paddingOf(context).bottom + 18,
-            child: Opacity(
-              opacity: ((widget.progress - .48) / .52).clamp(0.0, 1.0).toDouble(),
-              child: ValueListenableBuilder<double>(
-                valueListenable: _seconds,
-                builder: (context, seconds, _) {
-                  final duration = math.max(1, widget.player.currentPlaybackDuration.inMilliseconds);
-                  return ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: LinearProgressIndicator(
-                      value: (seconds * 1000 / duration).clamp(0.0, 1.0).toDouble(),
-                      minHeight: 2,
-                      backgroundColor: Colors.white24,
-                      valueColor: const AlwaysStoppedAnimation(Colors.white),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
           Positioned(
             top: top + 10, left: 12, width: 60, height: 52,
             child: GestureDetector(
