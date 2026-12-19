@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/physics.dart';
 
@@ -158,7 +157,7 @@ class DraggableViewState extends State<DraggableView>
     await _lyricsProgress.animateWith(SpringSimulation(
       const SpringDescription(mass: 1, stiffness: 270, damping: 29),
       _lyricsProgress.value, target,
-      range <= 0 ? 0 : (velocity / range).clamp(-8.0, 8.0),
+      range <= 0 ? 0.0 : (velocity / range).clamp(-8.0, 8.0).toDouble(),
     ));
   }
   void _onDragUpdate(DragUpdateDetails details) {
@@ -205,7 +204,7 @@ class DraggableViewState extends State<DraggableView>
         decorationColor: Colors.transparent,
       ),
       child: AnimatedBuilder(
-        animation: Listenable.merge([_progress, _player]),
+        animation: Listenable.merge([_progress, _lyricsProgress, _player]),
       builder: (context, _) {
         final track = _player.currentTrack;
         final size = MediaQuery.sizeOf(context);

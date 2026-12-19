@@ -43,7 +43,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   double _topOverscroll = 0;
 
   String _trackId(PlayerTrack track) =>
-      track.deezerId?.toString() ?? '\${track.title}|\${track.artist}';
+      track.deezerId?.toString() ?? '${track.title}|${track.artist}';
 
   @override
   void initState() {
@@ -299,7 +299,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
           Positioned(
             top: top + 14, left: 82, right: 68, height: 48,
             child: Opacity(
-              opacity: (widget.progress - .15).clamp(0.0, 1.0),
+              opacity: (widget.progress - .15).clamp(0.0, 1.0).toDouble(),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Column(
@@ -319,7 +319,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
           Positioned(
             left: 24, right: 24, bottom: MediaQuery.paddingOf(context).bottom + 18,
             child: Opacity(
-              opacity: ((widget.progress - .48) / .52).clamp(0.0, 1.0),
+              opacity: ((widget.progress - .48) / .52).clamp(0.0, 1.0).toDouble(),
               child: ValueListenableBuilder<double>(
                 valueListenable: _seconds,
                 builder: (context, seconds, _) {
