@@ -17,8 +17,10 @@ class LocalImageStorage {
     );
     if (selected == null) return null;
 
+    final safeFolder = folder.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+    if (safeFolder.isEmpty) throw ArgumentError.value(folder, 'folder');
     final appDirectory = await getApplicationDocumentsDirectory();
-    final imageDirectory = Directory('${appDirectory.path}/$folder');
+    final imageDirectory = Directory('${appDirectory.path}/$safeFolder');
     await imageDirectory.create(recursive: true);
 
     final sourceName = selected.name;
