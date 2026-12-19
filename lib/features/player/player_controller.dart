@@ -296,11 +296,11 @@ class PlayerController extends ChangeNotifier {
 
   PlayerController._() {
     _audioPlayer.playerStateStream.listen((state) {
-      if (state.playing || state.processingState == ProcessingState.completed) {
-        _isResolvingTrack = false;
-      }
+      if (state.playing) _isResolvingTrack = false;
       _isPlaying = state.playing;
       if (state.processingState == ProcessingState.completed) {
+        // Keep the media service active while immediately advancing the queue.
+        _isResolvingTrack = _hasNextQueuedTrack();
         _isPlaying = false;
         _progress = 1;
         if (!_handlingCompletion) {
@@ -1058,6 +1058,15 @@ class PlayerController extends ChangeNotifier {
     recommendationAffinity: recommendationAffinity,
   );
 
+  bool _hasNextQueuedTrack() {
+    if (_playQueue.isEmpty) return false;
+    final currentIndex = _playQueue.indexWhere(
+      (item) => _sameTrack(item, _currentTrack),
+    );
+    final nextIndex = currentIndex < 0 ? 0 : currentIndex + 1;
+    return nextIndex < _playQueue.length;
+  }
+
   Future<void> _playNextFromQueue() async {
     if (_playQueue.isEmpty) return;
     final currentIndex = _playQueue.indexWhere(
@@ -1504,7 +1513,9 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> pausePlayback() async {
     if (!_isPlaying && !_isResolvingTrack) return;
+    final wasResolving = _isResolvingTrack;
     _isResolvingTrack = false;
+    if (wasResolving) _audioRequest++;
     notifyListeners();
     try {
       await _audioPlayer.pause();
@@ -1518,7 +1529,9 @@ class PlayerController extends ChangeNotifier {
   Future<void> togglePlay() async {
     try {
       if (_isPlaying || _isResolvingTrack) {
+        final wasResolving = _isResolvingTrack;
         _isResolvingTrack = false;
+        if (wasResolving) _audioRequest++;
         notifyListeners();
         await _audioPlayer.pause();
         return;
