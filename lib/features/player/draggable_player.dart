@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/physics.dart';
 
@@ -477,7 +478,30 @@ class DraggableViewState extends State<DraggableView>
                               color: Colors.white.withValues(alpha: .16 * lyricsT),
                               shape: BoxShape.circle,
                             ),
-                            child: CustomPaint(painter: _MorphMenuArrowPainter(lyricsT)),
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Opacity(
+                                  opacity: 1 - lyricsT,
+                                  child: Transform.rotate(
+                                    angle: math.pi / 2,
+                                    child: const Icon(
+                                      Icons.more_horiz_rounded,
+                                      color: Colors.white,
+                                      size: 23,
+                                    ),
+                                  ),
+                                ),
+                                Opacity(
+                                  opacity: lyricsT,
+                                  child: const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: Colors.white,
+                                    size: 27,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         ),
@@ -493,23 +517,6 @@ class DraggableViewState extends State<DraggableView>
       ),
     );
   }
-}
-
-class _MorphMenuArrowPainter extends CustomPainter {
-  const _MorphMenuArrowPainter(this.progress);
-  final double progress;
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = progress.clamp(0.0, 1.0);
-    final center = Offset(size.width / 2, size.height / 2);
-    final dots = Paint()..color = Colors.white.withValues(alpha: 1 - p);
-    for (final y in [center.dy - 7, center.dy, center.dy + 7]) { canvas.drawCircle(Offset(center.dx, y), 1.8, dots); }
-    final arrow = Paint()..color = Colors.white.withValues(alpha: p)..style = PaintingStyle.stroke..strokeWidth = 2.2..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round;
-    final path = Path()..moveTo(center.dx - 4 + p, center.dy - 8)..lineTo(center.dx + 4, center.dy)..lineTo(center.dx - 4 + p, center.dy + 8);
-    canvas.drawPath(path, arrow);
-  }
-  @override
-  bool shouldRepaint(covariant _MorphMenuArrowPainter oldDelegate) => oldDelegate.progress != progress;
 }
 
 class _ActionButton extends StatelessWidget {
