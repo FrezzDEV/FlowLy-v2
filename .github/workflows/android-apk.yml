@@ -121,7 +121,6 @@ jobs:
           elif "coreLibraryDesugaringEnabled" not in text:
               text = text.replace("compileOptions {", "compileOptions {" + nl + "        coreLibraryDesugaringEnabled true", 1)
           app_gradle.write_text(text)
-          PY
           rules = Path("android/app/proguard-rules.pro")
           rules.write_text("""
           -keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
@@ -157,7 +156,7 @@ jobs:
                   app_gradle.write_text(text)
               else:
                   raise SystemExit("Could not find release build type for ProGuard rules")
-
+          PY
           mkdir -p android/app/src/main/kotlin/com/frezzdev/flowly
           cat > android/app/src/main/kotlin/com/frezzdev/flowly/FlowLyNewPipe.kt <<'EOF'
           package com.frezzdev.flowly
