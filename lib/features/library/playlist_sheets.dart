@@ -345,9 +345,14 @@ Future<void> showSaveTrackToPlaylistSheet(
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: playlist.coverPath == null
-                      ? const FlowLyArtworkSkeleton(
-                          size: 46,
-                          radius: 13,
+                      ? Icon(
+                          playlist.id == PlayerController.favoritesPlaylistId
+                              ? Icons.favorite_rounded
+                              : playlist.id == PlayerController.downloadsPlaylistId
+                                  ? Icons.download_rounded
+                                  : Icons.queue_music_rounded,
+                          color: Colors.white70,
+                          size: 24,
                         )
                       : ClipRRect(
                           borderRadius: BorderRadius.circular(13),
