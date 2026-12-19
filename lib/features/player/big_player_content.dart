@@ -474,9 +474,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
       maxLines: 2,
     )..layout(
         maxWidth: math.max(
-          80,
+          80.0,
           MediaQuery.sizeOf(context).width - 24 * 2 - 8 - 48,
-        ),
+        ).toDouble(),
       );
     final titleLines = titlePainter.computeLineMetrics().length.clamp(1, 2);
 
