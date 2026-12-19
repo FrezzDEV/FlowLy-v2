@@ -172,7 +172,7 @@ class PlayerController extends ChangeNotifier {
     _audioPlayer.playbackEventStream.listen(
       (_) {},
       onError: (Object error, StackTrace stackTrace) {
-        unawaited(_refreshStreamAfterError(error));
+        unawaited(_refreshStreamAfterError());
       },
     );
   }
@@ -963,7 +963,7 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> _refreshStreamAfterError(Object cause) async {
+  Future<void> _refreshStreamAfterError() async {
     if (_refreshingStream ||
         !_isFullTrackSource ||
         _currentTrack.deezerId == null) {
@@ -983,7 +983,7 @@ class PlayerController extends ChangeNotifier {
     final resumeAt = _audioPlayer.position;
     try {
       final videoId = await FlowLyApiService.instance
-          .resolveYouTubeVideoId(_currentTrack.deezerId!);
+          .resolveYouTubeVideoId(_currentTrack.deezerId!, refresh: true);
       if (request != _audioRequest) return;
       final url = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
       if (request != _audioRequest) return;
