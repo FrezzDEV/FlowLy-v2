@@ -939,7 +939,7 @@ class PlayerController extends ChangeNotifier {
       await togglePlay();
       return;
     }
-    _audioRequest++;
+    final request = ++_audioRequest;
     // Keep the media session in its active state while a replacement stream is
     // resolved. Otherwise Android may demote/kill the service between tracks.
     _isResolvingTrack = true;
@@ -947,6 +947,7 @@ class PlayerController extends ChangeNotifier {
     try {
       await _audioPlayer.pause();
     } catch (_) {}
+    if (request != _audioRequest) return;
     _currentTrack = track;
     _currentTrackTags = const <LastFmTag>[];
     _lastFmSimilarTracks = const <LastFmTrack>[];
@@ -965,6 +966,7 @@ class PlayerController extends ChangeNotifier {
     _playbackError = null;
     notifyListeners();
     await _recordRecentlyPlayed(track);
+    if (request != _audioRequest) return;
     await _startPreview(track);
     unawaited(_loadTrackRecommendations(track));
     unawaited(_loadLastFmMetadata(track));
