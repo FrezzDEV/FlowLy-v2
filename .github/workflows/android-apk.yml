@@ -271,6 +271,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Publish APK to GitHub Releases
+        continue-on-error: true
         if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         uses: softprops/action-gh-release@v2
         with:
@@ -291,10 +292,4 @@ jobs:
         shell: bash
         run: |
           echo "## FlowLy APK" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$GITHUB_REF" == "refs/heads/main" ]]; then
-            echo "[Скачать актуальный APK напрямую](https://github.com/${GITHUB_REPOSITORY}/releases/download/latest/FlowLy.apk)" >> "$GITHUB_STEP_SUMMARY"
-          elif [[ "$GITHUB_REF" == refs/heads/feature/* ]]; then
-            echo "[Скачать тестовый APK напрямую](https://github.com/${GITHUB_REPOSITORY}/releases/download/preview/FlowLy.apk)" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "Для сборок Pull Request откройте Artifacts этого запуска; GitHub упаковывает артефакты в ZIP." >> "$GITHUB_STEP_SUMMARY"
-          fi
+          echo "[Скачать APK (artifact ZIP)](https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts)" >> "$GITHUB_STEP_SUMMARY"
