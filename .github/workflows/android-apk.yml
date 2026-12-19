@@ -86,36 +86,35 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          settings = next((p for p in (Path("android/settings.gradle.kts"), Path("android/settings.gradle")) if p.exists()), None)
+          root_gradle = next((p for p in (Path("android/build.gradle.kts"), Path("android/build.gradle")) if p.exists()), None)
           app_gradle = next((p for p in (Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")) if p.exists()), None)
-          if settings is None or app_gradle is None:
+          if root_gradle is None or app_gradle is None:
               raise SystemExit("Flutter Android Gradle files were not generated")
-          text = settings.read_text()
+          text = root_gradle.read_text()
           if "https://jitpack.io" not in text:
-              marker = text.find("dependencyResolutionManagement")
-              repo_start = text.find("repositories {", marker)
-              if repo_start < 0:
-                  raise SystemExit("Could not find dependencyResolutionManagement.repositories")
-              insert_at = repo_start + len("repositories {")
-              repo_line = '\n        maven { url = uri("https://jitpack.io") }\n' if settings.suffix == ".kts" else "\n        maven { url 'https://jitpack.io' }\n"
-              text = text[:insert_at] + repo_line + text[insert_at:]
-              settings.write_text(text)
+              marker = text.find("allprojects")
+              repo_start = text.find("repositories {", marker) if marker >= 0 else -1
+              if repo_start >= 0:
+                  insert_at = repo_start + len("repositories {")
+                  repo_line = '\\n        maven { url = uri("https://jitpack.io") }\\n' if root_gradle.suffix == ".kts" else "\\n        maven { url 'https://jitpack.io' }\\n"
+                  text = text[:insert_at] + repo_line + text[insert_at:]
+              else:
+                  repo_block = '\\nallprojects {\\n    repositories {\\n        maven { url = uri("https://jitpack.io") }\\n    }\\n}\\n' if root_gradle.suffix == ".kts" else "\\nallprojects { repositories { maven { url 'https://jitpack.io' } } }\\n"
+                  text += repo_block
+              root_gradle.write_text(text)
           text = app_gradle.read_text()
           if "NewPipeExtractor" not in text:
               dep_block = text.find("dependencies {")
               if dep_block < 0:
                   raise SystemExit("Could not find app dependencies block")
               insert_at = dep_block + len("dependencies {")
-              if app_gradle.suffix == ".kts":
-                  additions = '\n    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")\n'
-              else:
-                  additions = "\n    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'\n"
+              additions = '\\n    implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.2")\\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")\\n' if app_gradle.suffix == ".kts" else "\\n    implementation 'com.github.teamnewpipe:NewPipeExtractor:v0.27.2'\\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'\\n"
               text = text[:insert_at] + additions + text[insert_at:]
           if app_gradle.suffix == ".kts":
               if "isCoreLibraryDesugaringEnabled" not in text:
-                  text = text.replace("compileOptions {", "compileOptions {\n        isCoreLibraryDesugaringEnabled = true", 1)
+                  text = text.replace("compileOptions {", "compileOptions {\\n        isCoreLibraryDesugaringEnabled = true", 1)
           elif "coreLibraryDesugaringEnabled" not in text:
-              text = text.replace("compileOptions {", "compileOptions {\n        coreLibraryDesugaringEnabled true", 1)
+              text = text.replace("compileOptions {", "compileOptions {\\n        coreLibraryDesugaringEnabled true", 1)
           app_gradle.write_text(text)
           PY
           mkdir -p android/app/src/main/kotlin/com/frezzdev/flowly
