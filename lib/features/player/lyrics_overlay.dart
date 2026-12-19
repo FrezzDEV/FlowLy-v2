@@ -61,7 +61,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     })..start();
     widget.player.addListener(_onPlayerChanged);
     _loadForCurrentTrack();
-    unawaited(_loadCoverPalette());
   }
 
   @override
