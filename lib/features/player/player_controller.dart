@@ -135,6 +135,9 @@ class PlayerController extends ChangeNotifier {
   int _radioRequest = 0;
   bool _refreshingStream = false;
   DateTime? _streamResolvedAt;
+  final Map<String, ({String url, DateTime resolvedAt})> _prefetchedStreams =
+      <String, ({String url, DateTime resolvedAt})>{};
+  final Set<String> _prefetchingTracks = <String>{};
   List<LastFmTag> _currentTrackTags = const <LastFmTag>[];
   List<LastFmTrack> _lastFmSimilarTracks = const <LastFmTrack>[];
 
@@ -761,6 +764,7 @@ class PlayerController extends ChangeNotifier {
             seen.add(item.deezerId?.toString() ?? '${item.title}|${item.artist}')),
       ];
       notifyListeners();
+      unawaited(_prefetchNextTrack());
     } catch (_) {
       // Keep the chart queue as a fallback when Deezer Radio is unavailable.
     }
@@ -811,6 +815,60 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     await playTrack(_playQueue[nextIndex]);
+  }
+
+  String? _takePrefetchedStream(PlayerTrack track) {
+    final cached = _prefetchedStreams.remove(_downloadKey(track));
+    if (cached == null ||
+        DateTime.now().difference(cached.resolvedAt) >
+            const Duration(minutes: 4)) {
+      return null;
+    }
+    _streamResolvedAt = cached.resolvedAt;
+    return cached.url;
+  }
+
+  Future<void> _prefetchNextTrack() async {
+    if (!FlowLyApiService.instance.isConfigured || _playQueue.isEmpty) return;
+    final current = _currentTrack;
+    final currentIndex = _playQueue.indexWhere(
+      (item) => _sameTrack(item, current),
+    );
+    final nextIndex = currentIndex + 1;
+    if (currentIndex < 0 || nextIndex >= _playQueue.length) return;
+
+    final next = _playQueue[nextIndex];
+    if (next.deezerId == null || next.localAudioPath != null) return;
+    final downloaded = playlistById(downloadsPlaylistId)?.tracks.any(
+          (item) => _sameTrack(item, next) && item.localAudioPath != null,
+        ) ??
+        false;
+    if (downloaded) return;
+
+    final key = _downloadKey(next);
+    final cached = _prefetchedStreams[key];
+    if (cached != null &&
+        DateTime.now().difference(cached.resolvedAt) <
+            const Duration(minutes: 4)) {
+      return;
+    }
+    if (!_prefetchingTracks.add(key)) return;
+
+    try {
+      // Resolve the next stream while the current track is already ready.
+      // This removes the API + extractor round-trip from the next-track switch.
+      final videoId = await FlowLyApiService.instance
+          .resolveYouTubeVideoId(next.deezerId!);
+      if (!_sameTrack(_currentTrack, current)) return;
+      final url =
+          await NewPipeStreamService.instance.resolveAudioUrl(videoId);
+      if (!_sameTrack(_currentTrack, current)) return;
+      _prefetchedStreams[key] = (url: url, resolvedAt: DateTime.now());
+    } catch (_) {
+      // Prefetch is opportunistic; normal playback remains the fallback.
+    } finally {
+      _prefetchingTracks.remove(key);
+    }
   }
 
   String _downloadKey(PlayerTrack track) =>
@@ -969,9 +1027,15 @@ class PlayerController extends ChangeNotifier {
       }
     }
 
-    if (track.deezerId != null && FlowLyApiService.instance.isConfigured) {
+    final prefetchedUrl = _takePrefetchedStream(track);
+    if (prefetchedUrl != null) {
+      url = prefetchedUrl;
+      fullTrack = true;
+    } else if (track.deezerId != null &&
+        FlowLyApiService.instance.isConfigured) {
       try {
-        final videoId = await FlowLyApiService.instance.resolveYouTubeVideoId(track.deezerId!);
+        final videoId = await FlowLyApiService.instance
+            .resolveYouTubeVideoId(track.deezerId!);
         if (request != _audioRequest) return;
         url = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
         if (request != _audioRequest) return;
@@ -998,6 +1062,9 @@ class PlayerController extends ChangeNotifier {
       _hasAudioSource = true;
       _playbackError = null;
       notifyListeners();
+      // setUrl has completed: the active source is ready, so resolve the
+      // following track in the background without downloading it to storage.
+      unawaited(_prefetchNextTrack());
       _audioPlayer.play().catchError((Object error) {
         if (request != _audioRequest) return;
         _playbackError = error.toString();
