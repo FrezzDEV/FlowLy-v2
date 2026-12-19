@@ -898,7 +898,7 @@ class PlayerController extends ChangeNotifier {
       var received = 0;
       final sink = partialFile.openWrite();
       try {
-        await for (final chunk in response.stream) {
+        await for (final chunk in response.stream.timeout(const Duration(seconds: 30))) {
           if (!_sameTrack(_currentTrack, current)) return;
           received += chunk.length;
           if (received > maxPrefetchBytes) {
@@ -914,6 +914,14 @@ class PlayerController extends ChangeNotifier {
         throw HttpException('Prefetch was incomplete ($received of $total bytes).');
       }
       if (!_sameTrack(_currentTrack, current)) return;
+      final latestCurrentIndex = _playQueue.indexWhere(
+        (item) => _sameTrack(item, current),
+      );
+      if (latestCurrentIndex < 0 ||
+          latestCurrentIndex + 1 >= _playQueue.length ||
+          !_sameTrack(_playQueue[latestCurrentIndex + 1], next)) {
+        return;
+      }
 
       final finalFile = File(
         '${cacheDirectory.path}/$key.${extension.isEmpty ? 'audio' : extension}',
