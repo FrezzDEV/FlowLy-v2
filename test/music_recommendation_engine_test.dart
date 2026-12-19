@@ -6,7 +6,7 @@ PlayerTrack track(String title, String artist, {double affinity = 0}) =>
     PlayerTrack(
       title: title,
       artist: artist,
-      album: 'Album',
+      album: '$artist album',
       color: Colors.black,
       icon: Icons.music_note,
       duration: const Duration(minutes: 3),
