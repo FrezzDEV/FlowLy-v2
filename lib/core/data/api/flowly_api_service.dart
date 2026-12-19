@@ -9,6 +9,7 @@ class FlowLyApiService {
 
   static const baseUrl = String.fromEnvironment('FLOWLY_API_BASE_URL');
   final Map<int, Future<Map<String, dynamic>>> _similarRequests = {};
+  final Map<int, DateTime> _similarFetchedAt = {};
   bool get isConfigured => baseUrl.trim().isNotEmpty;
 
   Uri _uri(String path, [Map<String, String>? query]) {
@@ -20,11 +21,18 @@ class FlowLyApiService {
     if (!isConfigured) {
       throw StateError('FLOWLY_API_BASE_URL is not configured');
     }
+    final fetchedAt = _similarFetchedAt[deezerId];
+    if (fetchedAt != null &&
+        DateTime.now().difference(fetchedAt) >= const Duration(minutes: 15)) {
+      _similarRequests.remove(deezerId);
+      _similarFetchedAt.remove(deezerId);
+    }
+
     return _similarRequests.putIfAbsent(deezerId, () async {
       try {
         final response = await http
             .get(_uri('/track/$deezerId/similar'))
-            .timeout(const Duration(seconds: 12));
+            .timeout(const Duration(seconds: 20));
         if (response.statusCode != 200) {
           throw FlowLyApiException('FlowLy API HTTP ${response.statusCode}');
         }
@@ -34,9 +42,11 @@ class FlowLyApiService {
             data['tags'] is! List) {
           throw const FlowLyApiException('Invalid similar-tracks response');
         }
+        _similarFetchedAt[deezerId] = DateTime.now();
         return data;
       } catch (_) {
         _similarRequests.remove(deezerId);
+        _similarFetchedAt.remove(deezerId);
         rethrow;
       }
     });

@@ -14,6 +14,8 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.frezzdev.flowly.audio',
       androidNotificationChannelName: 'FlowLy — воспроизведение',
       androidNotificationChannelDescription: 'Управление воспроизведением музыки',
+      // Keep media controls visible on Android 10, including while paused.
+      androidNotificationOngoing: true,
       androidStopForegroundOnPause: false,
     ),
   );
