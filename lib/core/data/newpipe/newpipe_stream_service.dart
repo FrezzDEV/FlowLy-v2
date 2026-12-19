@@ -10,6 +10,12 @@ class NewPipeStreamService {
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'resolveAudioStream',
       <String, dynamic>{'videoId': videoId},
+    ).timeout(
+      const Duration(seconds: 25),
+      onTimeout: () => throw PlatformException(
+        code: 'NEWPIPE_TIMEOUT',
+        message: 'NewPipe did not resolve an audio stream within 25 seconds.',
+      ),
     );
     final url = result?['url']?.toString();
     final uri = url == null ? null : Uri.tryParse(url);
