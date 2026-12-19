@@ -493,6 +493,7 @@ class PlayerController extends ChangeNotifier {
       _ensureSystemPlaylists();
     }
 
+    await _cleanupPartialDownloads();
     try {
       final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
       if (remoteTracks.isNotEmpty) {
@@ -522,6 +523,25 @@ class PlayerController extends ChangeNotifier {
       // Keep the local library available when both API and provider are offline.
     }
     notifyListeners();
+  }
+
+  Future<void> _cleanupPartialDownloads() async {
+    try {
+      final root = await getApplicationSupportDirectory();
+      final directory = Directory('${root.path}/FlowLy/downloads');
+      if (!await directory.exists()) return;
+      await for (final entity in directory.list()) {
+        if (entity is File && entity.path.endsWith('.part')) {
+          try {
+            await entity.delete();
+          } catch (_) {
+            // A stale partial file must not block startup.
+          }
+        }
+      }
+    } catch (_) {
+      // Storage cleanup is best-effort.
+    }
   }
 
   void _ensureSystemPlaylists() {
