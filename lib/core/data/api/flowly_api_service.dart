@@ -52,6 +52,39 @@ class FlowLyApiService {
     });
   }
 
+  Future<void> recordPlay(int deezerId) async {
+    if (!isConfigured) return;
+    final response = await http
+        .post(_uri('/plays/$deezerId'))
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 202 && response.statusCode != 200) {
+      throw FlowLyApiException('FlowLy API play event HTTP ${response.statusCode}');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchPopularTracks({
+    int limit = 20,
+    int days = 30,
+  }) async {
+    if (!isConfigured) return const <Map<String, dynamic>>[];
+    final response = await http
+        .get(_uri('/chart/popular', {
+          'limit': '$limit',
+          'days': '$days',
+        }))
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('FlowLy API popular chart HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const FlowLyApiException('Invalid popular chart response');
+    }
+    return (decoded['data'] as List)
+        .whereType<Map<String, dynamic>>()
+        .toList(growable: false);
+  }
+
   Future<String> resolveYouTubeVideoId(int deezerId, {bool refresh = false}) async {
     if (!isConfigured) {
       throw StateError('FLOWLY_API_BASE_URL is not configured');
