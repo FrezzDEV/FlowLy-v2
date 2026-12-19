@@ -813,17 +813,17 @@ class PlayerController extends ChangeNotifier {
       if (!_activeDownloads.containsKey(key)) {
         throw StateError('Загрузка отменена.');
       }
-      final streamUrl = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
+      final stream = await NewPipeStreamService.instance.resolveAudioStream(videoId);
       if (!_activeDownloads.containsKey(key)) {
         throw StateError('Загрузка отменена.');
       }
-      final root = await getApplicationDocumentsDirectory();
+      final root = await getApplicationSupportDirectory();
       final directory = Directory('${root.path}/FlowLy/downloads');
       await directory.create(recursive: true);
       final safeId = id.toString();
-      final destination = File('${directory.path}/$safeId.m4a');
-      partialFile = File('${directory.path}/$safeId.${DateTime.now().microsecondsSinceEpoch}.m4a.part');
-      final request = http.Request('GET', Uri.parse(streamUrl));
+      final destination = File('${directory.path}/$safeId.${stream.extension}');
+      partialFile = File('${directory.path}/$safeId.${DateTime.now().microsecondsSinceEpoch}.${stream.extension}.part');
+      final request = http.Request('GET', Uri.parse(stream.url));
       request.headers['Accept'] = '*/*';
       request.headers['User-Agent'] = 'FlowLy/0.1.0 (Android)';
       final response = await client.send(request);
