@@ -58,8 +58,8 @@ class _SearchScreenState extends State<SearchScreen> {
       });
       return;
     }
+    final requestId = ++_request;
     _debounce = Timer(const Duration(milliseconds: 350), () async {
-      final requestId = ++_request;
       _activeQuery = query;
       _offset = 0;
       _hasMore = true;
