@@ -22,17 +22,20 @@ class LrclibService {
   TrackLyrics? _parseLyrics(String? plain, String? lrc) {
     final lines = <LyricsLine>[];
     if (lrc != null) {
-      final pattern = RegExp(r'\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\](.*)');
+      final pattern = RegExp(r'\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?\]');
       for (final row in lrc.split(RegExp(r'\r?\n'))) {
-        final match = pattern.firstMatch(row);
-        if (match == null) continue;
-        final fraction = (match.group(3) ?? '0').padRight(3, '0');
-        final time = Duration(
-          minutes: int.parse(match.group(1)!),
-          seconds: int.parse(match.group(2)!),
-          milliseconds: int.parse(fraction.substring(0, 3)),
-        );
-        lines.add(LyricsLine(time, match.group(4)!.trim()));
+        final matches = pattern.allMatches(row).toList(growable: false);
+        if (matches.isEmpty) continue;
+        final text = row.substring(matches.last.end).trim();
+        for (final match in matches) {
+          final fraction = (match.group(3) ?? '0').padRight(3, '0');
+          final time = Duration(
+            minutes: int.parse(match.group(1)!),
+            seconds: int.parse(match.group(2)!),
+            milliseconds: int.parse(fraction.substring(0, 3)),
+          );
+          lines.add(LyricsLine(time, text));
+        }
       }
     }
     lines.sort((a, b) => a.time.compareTo(b.time));
@@ -52,19 +55,23 @@ class LrclibService {
     final apiBase = const String.fromEnvironment('FLOWLY_API_BASE_URL').trim();
     if (apiBase.isNotEmpty && deezerId != null) {
       final base = apiBase.replaceFirst(RegExp(r'/+$'), '');
-      final response = await http
-          .get(Uri.parse('$base/api/v1/track/$deezerId/lyrics'))
-          .timeout(const Duration(seconds: 15));
-      if (response.statusCode == 404) return null;
-      if (response.statusCode != 200) {
-        throw Exception('FlowLy API HTTP ${response.statusCode}');
+      try {
+        final response = await http
+            .get(Uri.parse('$base/api/v1/track/$deezerId/lyrics'))
+            .timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200) {
+          final data = jsonDecode(response.body);
+          if (data is Map<String, dynamic>) {
+            return _parseLyrics(
+              data['plain_lyrics'] is String ? data['plain_lyrics'] as String : null,
+              data['synced_lyrics'] is String ? data['synced_lyrics'] as String : null,
+            );
+          }
+        }
+        // A cached API miss or sleeping Render instance must not block LRCLIB.
+      } catch (_) {
+        // Use LRCLIB directly if the API is unavailable.
       }
-      final data = jsonDecode(response.body);
-      if (data is! Map<String, dynamic>) return null;
-      return _parseLyrics(
-        data['plain_lyrics'] as String?,
-        data['synced_lyrics'] as String?,
-      );
     }
 
     final uri = Uri.https('lrclib.net', '/api/get', {
