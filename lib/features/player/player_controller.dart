@@ -1,5 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -27,6 +31,7 @@ class PlayerTrack {
     this.deezerArtistId,
     this.deezerAlbumId,
     this.albumTrackCount,
+    this.localAudioPath,
   });
 
   final String title;
@@ -43,6 +48,15 @@ class PlayerTrack {
   final int? deezerArtistId;
   final int? deezerAlbumId;
   final int? albumTrackCount;
+  final String? localAudioPath;
+
+  PlayerTrack copyWith({String? localAudioPath, bool clearLocalAudioPath = false}) => PlayerTrack(
+    title: title, artist: artist, color: color, icon: icon, duration: duration,
+    album: album, imageUrl: imageUrl, deezerId: deezerId, previewUrl: previewUrl,
+    deezerLink: deezerLink, artistImageUrl: artistImageUrl, deezerArtistId: deezerArtistId,
+    deezerAlbumId: deezerAlbumId, albumTrackCount: albumTrackCount,
+    localAudioPath: clearLocalAudioPath ? null : (localAudioPath ?? this.localAudioPath),
+  );
 
   Duration get playbackDuration =>
       previewUrl != null && previewUrl!.isNotEmpty
@@ -109,6 +123,7 @@ class PlayerController extends ChangeNotifier {
   int _audioRequest = 0;
   String? _playbackError;
   final AudioPlayer _audioPlayer = AudioPlayer();
+  final Map<String, http.Client> _activeDownloads = <String, http.Client>{};
   final List<String> _recentSearchQueries = <String>[];
   final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
   final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
@@ -234,6 +249,7 @@ class PlayerController extends ChangeNotifier {
     'deezerArtistId': track.deezerArtistId,
     'deezerAlbumId': track.deezerAlbumId,
     'albumTrackCount': track.albumTrackCount,
+    'localAudioPath': track.localAudioPath,
   };
 
   PlayerTrack? _trackFromJson(dynamic raw) {
@@ -257,6 +273,7 @@ class PlayerController extends ChangeNotifier {
       deezerArtistId: intValue(raw['deezerArtistId']),
       deezerAlbumId: intValue(raw['deezerAlbumId']),
       albumTrackCount: intValue(raw['albumTrackCount']),
+      localAudioPath: raw['localAudioPath']?.toString(),
     );
   }
 
@@ -626,11 +643,20 @@ class PlayerController extends ChangeNotifier {
     if (index < 0) return false;
     final playlist = _playlists[index];
     if (!playlist.tracks.any((item) => _sameTrack(item, track))) return false;
+    final removed = playlist.tracks.firstWhere((item) => _sameTrack(item, track));
     final updated = [..._playlists];
     updated[index] = playlist.copyWith(
       tracks: playlist.tracks.where((item) => !_sameTrack(item, track)),
     );
     _playlists = updated;
+    if (playlistId == downloadsPlaylistId && removed.localAudioPath != null) {
+      try {
+        final file = File(removed.localAudioPath!);
+        if (await file.exists()) await file.delete();
+      } catch (_) {
+        // A stale or unavailable file must not block library updates.
+      }
+    }
     notifyListeners();
     await _persistPlaylists();
     return true;
@@ -737,10 +763,119 @@ class PlayerController extends ChangeNotifier {
     await playTrack(_playQueue[nextIndex]);
   }
 
+  String _downloadKey(PlayerTrack track) =>
+      track.deezerId?.toString() ?? '${track.title}|${track.artist}';
+
+  bool isDownloadInProgress(PlayerTrack track) =>
+      _activeDownloads.containsKey(_downloadKey(track));
+
+  Future<void> cancelDownload(PlayerTrack track) async {
+    final client = _activeDownloads.remove(_downloadKey(track));
+    client?.close();
+  }
+
+  /// Downloads a full audio stream to app-private storage for offline playback.
+  /// This requires an API-matched YouTube video ID; Deezer previews are never
+  /// presented as full offline downloads.
+  Future<String> downloadTrack(
+    PlayerTrack track, {
+    void Function(int received, int? total)? onProgress,
+  }) async {
+    final id = track.deezerId;
+    if (id == null) {
+      throw StateError('Для офлайн-загрузки у трека отсутствует Deezer ID.');
+    }
+    final key = _downloadKey(track);
+    if (_activeDownloads.containsKey(key)) {
+      throw StateError('Загрузка этого трека уже выполняется.');
+    }
+    final videoId = await FlowLyApiService.instance.resolveYouTubeVideoId(id);
+    final streamUrl = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
+    final client = http.Client();
+    _activeDownloads[key] = client;
+    Directory? tempDirectory;
+    File? partialFile;
+    try {
+      final root = await getApplicationDocumentsDirectory();
+      final directory = Directory('${root.path}/FlowLy/downloads');
+      await directory.create(recursive: true);
+      final safeId = id.toString();
+      final destination = File('${directory.path}/$safeId.m4a');
+      partialFile = File('${directory.path}/$safeId.m4a.part');
+      if (await destination.exists()) await destination.delete();
+      final request = http.Request('GET', Uri.parse(streamUrl));
+      request.headers['Accept'] = '*/*';
+      final response = await client.send(request);
+      if (response.statusCode != 200) {
+        throw HttpException('Источник аудио вернул HTTP ${response.statusCode}.');
+      }
+      final total = response.contentLength;
+      var received = 0;
+      final sink = partialFile.openWrite();
+      try {
+        await for (final chunk in response.stream) {
+          if (!_activeDownloads.containsKey(key)) {
+            throw StateError('Загрузка отменена.');
+          }
+          sink.add(chunk);
+          received += chunk.length;
+          onProgress?.call(received, total);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      if (!_activeDownloads.containsKey(key)) {
+        throw StateError('Загрузка отменена.');
+      }
+      await partialFile.rename(destination.path);
+      await addTrackToPlaylist(
+        downloadsPlaylistId,
+        track.copyWith(localAudioPath: destination.path),
+      );
+      return destination.path;
+    } catch (_) {
+      if (partialFile != null) {
+        try { if (await partialFile.exists()) await partialFile.delete(); } catch (_) {}
+      }
+      rethrow;
+    } finally {
+      _activeDownloads.remove(key);
+      client.close();
+    }
+  }
+
   Future<void> _startPreview(PlayerTrack track) async {
     final request = ++_audioRequest;
     String? url;
     var fullTrack = false;
+
+    final downloadedTrack = playlistById(downloadsPlaylistId)?.tracks
+        .where((item) => _sameTrack(item, track))
+        .cast<PlayerTrack?>().firstWhere((item) => item != null, orElse: () => null);
+    final localPath = downloadedTrack?.localAudioPath ?? track.localAudioPath;
+    if (localPath != null) {
+      try {
+        final localFile = File(localPath);
+        if (await localFile.exists()) {
+          await _audioPlayer.setFilePath(localPath);
+          if (request != _audioRequest) return;
+          _isFullTrackSource = true;
+          _hasAudioSource = true;
+          _playbackError = null;
+          notifyListeners();
+          _audioPlayer.play().catchError((Object error) {
+            if (request != _audioRequest) return;
+            _playbackError = error.toString();
+            _isPlaying = false;
+            notifyListeners();
+          });
+          return;
+        }
+      } catch (_) {
+        // Fall through to online resolution if the local copy is unreadable.
+      }
+    }
 
     if (track.deezerId != null && FlowLyApiService.instance.isConfigured) {
       try {
