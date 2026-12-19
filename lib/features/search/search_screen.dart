@@ -15,16 +15,29 @@ class SearchScreen extends StatefulWidget {
 
 class _SearchScreenState extends State<SearchScreen> {
   final _controller = TextEditingController();
+  final _resultsScrollController = ScrollController();
   Timer? _debounce;
   List<DeezerTrackData> _results = const [];
   bool _loading = false;
   String? _error;
   int _request = 0;
+  static const int _pageSize = 25;
+  int _offset = 0;
+  bool _hasMore = false;
+  bool _loadingMore = false;
+  String _activeQuery = '';
   PlayerController get _player => PlayerController.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _resultsScrollController.addListener(_onResultsScroll);
+  }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _resultsScrollController.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -36,6 +49,10 @@ class _SearchScreenState extends State<SearchScreen> {
       _request++;
       setState(() {
         _results = const [];
+        _activeQuery = '';
+        _offset = 0;
+        _hasMore = false;
+        _loadingMore = false;
         _loading = false;
         _error = null;
       });
@@ -43,16 +60,27 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     _debounce = Timer(const Duration(milliseconds: 350), () async {
       final requestId = ++_request;
+      _activeQuery = query;
+      _offset = 0;
+      _hasMore = true;
       setState(() {
+        _results = const [];
         _loading = true;
+        _loadingMore = false;
         _error = null;
       });
       if (recordHistory) unawaited(_player.recordSearchQuery(query));
       try {
-        final results = await DeezerService.instance.searchTracks(query);
+        final results = await DeezerService.instance.searchTracks(
+          query,
+          limit: _pageSize,
+          offset: 0,
+        );
         if (!mounted || requestId != _request) return;
         setState(() {
           _results = results;
+          _offset = results.length;
+          _hasMore = results.length == _pageSize;
           _loading = false;
         });
       } catch (_) {
@@ -63,6 +91,46 @@ class _SearchScreenState extends State<SearchScreen> {
         });
       }
     });
+  }
+
+  void _onResultsScroll() {
+    if (!_resultsScrollController.hasClients || _loading || _loadingMore || !_hasMore) {
+      return;
+    }
+    final position = _resultsScrollController.position;
+    if (position.maxScrollExtent - position.pixels <= 280) {
+      unawaited(_loadMore());
+    }
+  }
+
+  Future<void> _loadMore() async {
+    if (_loading || _loadingMore || !_hasMore || _activeQuery.isEmpty) return;
+    final query = _activeQuery;
+    final requestId = _request;
+    final offset = _offset;
+    setState(() => _loadingMore = true);
+    try {
+      final page = await DeezerService.instance.searchTracks(
+        query,
+        limit: _pageSize,
+        offset: offset,
+      );
+      if (!mounted || requestId != _request) return;
+      final knownIds = _results.map((item) => item.id).toSet();
+      final additions = page.where((item) => knownIds.add(item.id)).toList();
+      setState(() {
+        _results = [..._results, ...additions];
+        _offset = offset + page.length;
+        _hasMore = page.length == _pageSize;
+        _loadingMore = false;
+      });
+    } catch (_) {
+      if (!mounted || requestId != _request) return;
+      setState(() => _loadingMore = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Не удалось загрузить следующую страницу поиска.')),
+      );
+    }
   }
 
   PlayerTrack _toPlayerTrack(DeezerTrackData item) => PlayerTrack(
@@ -238,12 +306,21 @@ class _SearchScreenState extends State<SearchScreen> {
                 else
                   Expanded(
                     child: ListView.separated(
-                      itemCount: _results.length,
+                      controller: _resultsScrollController,
+                      itemCount: _results.length + (_loadingMore ? 1 : 0),
                       separatorBuilder: (_, __) => const Divider(height: 1, color: Colors.white10),
-                      itemBuilder: (context, index) => _trackTile(
-                        _toPlayerTrack(_results[index]),
-                        searched: true,
-                      ),
+                      itemBuilder: (context, index) {
+                        if (index >= _results.length) {
+                          return const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 18),
+                            child: Center(child: CircularProgressIndicator()),
+                          );
+                        }
+                        return _trackTile(
+                          _toPlayerTrack(_results[index]),
+                          searched: true,
+                        );
+                      },
                     ),
                   ),
               ],
