@@ -14,6 +14,9 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.frezzdev.flowly.audio',
       androidNotificationChannelName: 'FlowLy — воспроизведение',
       androidNotificationChannelDescription: 'Управление воспроизведением музыки',
+      // Keep the media notification attached to the foreground service on Android 10,
+      // including while paused; users must not accidentally dismiss playback controls.
+      androidNotificationOngoing: true,
       androidStopForegroundOnPause: false,
     ),
   );
