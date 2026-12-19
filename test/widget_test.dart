@@ -181,6 +181,23 @@ void main() {
     expect(results.first.deezerId, 201);
   });
 
+  test('favorite lookup uses the same identity as playlist mutations', () async {
+    final player = PlayerController.instance;
+    final track = PlayerController.catalog.first;
+
+    await player.addTrackToPlaylist(
+      PlayerController.favoritesPlaylistId,
+      track,
+    );
+    expect(player.isTrackFavorite(track), isTrue);
+
+    await player.removeTrackFromPlaylist(
+      PlayerController.favoritesPlaylistId,
+      track,
+    );
+    expect(player.isTrackFavorite(track), isFalse);
+  });
+
   testWidgets('FlowLy opens on home and navigation changes tabs', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
 
