@@ -218,16 +218,11 @@ void main() {
 
     expect(find.text('Flow'), findsOneWidget);
     expect(find.text('Ly'), findsOneWidget);
-    // The home feed is a lazy CustomScrollView. Assert the first section,
-    // then scroll to Popular instead of expecting off-screen slivers to exist.
+    // Popular is intentionally empty on a fresh install: it is ranked
+    // from actual FlowLy play events, not the external Deezer chart.
     expect(find.text('Недавние'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Популярное'),
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await pumpUi(tester);
-    expect(find.text('Популярное'), findsOneWidget);
+    expect(find.text('Популярное'), findsNothing);
+    expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
 
     await tester.tap(find.descendant(
       of: find.byType(NavigationBar),
