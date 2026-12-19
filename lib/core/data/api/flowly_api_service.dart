@@ -21,19 +21,24 @@ class FlowLyApiService {
       throw StateError('FLOWLY_API_BASE_URL is not configured');
     }
     return _similarRequests.putIfAbsent(deezerId, () async {
-      final response = await http
-          .get(_uri('/track/$deezerId/similar'))
-          .timeout(const Duration(seconds: 12));
-      if (response.statusCode != 200) {
-        throw FlowLyApiException('FlowLy API HTTP ${response.statusCode}');
+      try {
+        final response = await http
+            .get(_uri('/track/$deezerId/similar'))
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode != 200) {
+          throw FlowLyApiException('FlowLy API HTTP ${response.statusCode}');
+        }
+        final data = jsonDecode(response.body);
+        if (data is! Map<String, dynamic> ||
+            data['data'] is! List ||
+            data['tags'] is! List) {
+          throw const FlowLyApiException('Invalid similar-tracks response');
+        }
+        return data;
+      } catch (_) {
+        _similarRequests.remove(deezerId);
+        rethrow;
       }
-      final data = jsonDecode(response.body);
-      if (data is! Map<String, dynamic> ||
-          data['data'] is! List ||
-          data['tags'] is! List) {
-        throw const FlowLyApiException('Invalid similar-tracks response');
-      }
-      return data;
     });
   }
 
