@@ -118,7 +118,7 @@ class _SearchScreenState extends State<SearchScreen> {
           style: const TextStyle(color: Colors.white54),
         ),
         onTap: () async {
-          if (searched) await _player.recordSelectedSearchTrack(track);
+          if (searched) unawaited(_player.recordSelectedSearchTrack(track));
           await _player.playTrack(track);
         },
         trailing: const Icon(Icons.play_arrow_rounded),
