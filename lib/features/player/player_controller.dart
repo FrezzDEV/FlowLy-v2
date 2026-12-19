@@ -129,7 +129,9 @@ class PlayerController extends ChangeNotifier {
   final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
   List<PlayerTrack> _playQueue = <PlayerTrack>[];
   bool _handlingCompletion = false;
-  bool _radioRequestRunning = false;
+  int _radioRequest = 0;
+  bool _refreshingStream = false;
+  DateTime? _streamResolvedAt;
   List<LastFmTag> _currentTrackTags = const <LastFmTag>[];
   List<LastFmTrack> _lastFmSimilarTracks = const <LastFmTrack>[];
 
@@ -178,7 +180,7 @@ class PlayerController extends ChangeNotifier {
         (track) => _sameTrack(track, _currentTrack),
       ) ?? false;
   double get progress => _progress;
-  Duration get currentPlaybackDuration => _isFullTrackSource ? _currentTrack.duration : _currentTrack.playbackDuration;
+  Duration get currentPlaybackDuration => _audioPlayer.duration ?? (_isFullTrackSource ? _currentTrack.duration : _currentTrack.playbackDuration);
   String? get playbackError => _playbackError;
   List<MusicPlaylist> get playlists =>
       List<MusicPlaylist>.unmodifiable(_playlists);
@@ -662,17 +664,17 @@ class PlayerController extends ChangeNotifier {
     return true;
   }
 
-  Duration get position => Duration(
-        milliseconds:
-            (currentPlaybackDuration.inMilliseconds * _progress).round(),
-      );
+  Duration get position => _audioPlayer.position;
 
   Future<void> playTrack(PlayerTrack track) async {
     if (_sameTrack(track, _currentTrack)) {
       await togglePlay();
       return;
     }
+    _audioRequest++;
     _currentTrack = track;
+    _currentTrackTags = const <LastFmTag>[];
+    _lastFmSimilarTracks = const <LastFmTrack>[];
     final index = catalog.indexWhere((item) => _sameTrack(item, track));
     if (index >= 0) {
       if (_playQueue.isEmpty || !_playQueue.any((item) => _sameTrack(item, track))) {
@@ -695,11 +697,11 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _loadTrackRecommendations(PlayerTrack track) async {
     final id = track.deezerId;
-    if (id == null || _radioRequestRunning) return;
-    _radioRequestRunning = true;
+    if (id == null) return;
+    final request = ++_radioRequest;
     try {
       final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
-      if (related.isEmpty || !_sameTrack(_currentTrack, track)) return;
+      if (request != _radioRequest || related.isEmpty || !_sameTrack(_currentTrack, track)) return;
       final mapped = related.map(_fromDeezer).toList(growable: false);
       final seen = <String>{};
       _playQueue = [
@@ -711,8 +713,6 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
     } catch (_) {
       // Keep the chart queue as a fallback when Deezer Radio is unavailable.
-    } finally {
-      _radioRequestRunning = false;
     }
   }
 
@@ -806,10 +806,10 @@ class PlayerController extends ChangeNotifier {
       await directory.create(recursive: true);
       final safeId = id.toString();
       final destination = File('${directory.path}/$safeId.m4a');
-      partialFile = File('${directory.path}/$safeId.m4a.part');
-      if (await destination.exists()) await destination.delete();
+      partialFile = File('${directory.path}/$safeId.${DateTime.now().microsecondsSinceEpoch}.m4a.part');
       final request = http.Request('GET', Uri.parse(streamUrl));
       request.headers['Accept'] = '*/*';
+      request.headers['User-Agent'] = 'FlowLy/0.1.0 (Android)';
       final response = await client.send(request);
       if (response.statusCode != 200) {
         throw HttpException('Источник аудио вернул HTTP ${response.statusCode}.');
@@ -833,6 +833,10 @@ class PlayerController extends ChangeNotifier {
       if (!_activeDownloads.containsKey(key)) {
         throw StateError('Загрузка отменена.');
       }
+      if (total != null && received != total) {
+        throw HttpException('Загрузка аудио завершилась не полностью ($received из $total байт).');
+      }
+      if (await destination.exists()) await destination.delete();
       await partialFile.rename(destination.path);
       final downloadsIndex = _playlists.indexWhere(
         (playlist) => playlist.id == downloadsPlaylistId,
@@ -904,8 +908,11 @@ class PlayerController extends ChangeNotifier {
         final videoId = await FlowLyApiService.instance.resolveYouTubeVideoId(track.deezerId!);
         if (request != _audioRequest) return;
         url = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
+        if (request != _audioRequest) return;
+        _streamResolvedAt = DateTime.now();
         fullTrack = true;
       } catch (_) {
+        if (request != _audioRequest) return;
         // Keep the short Deezer preview as a fallback if API or extraction is unavailable.
       }
     }
@@ -987,9 +994,9 @@ class PlayerController extends ChangeNotifier {
   void seek(double value) {
     _progress = value.clamp(0.0, 1.0).toDouble();
     if (_hasAudioSource) {
+      final duration = _audioPlayer.duration ?? currentPlaybackDuration;
       final target = Duration(
-        milliseconds:
-            (_currentTrack.playbackDuration.inMilliseconds * _progress).round(),
+        milliseconds: (duration.inMilliseconds * _progress).round(),
       );
       _audioPlayer.seek(target);
     }
