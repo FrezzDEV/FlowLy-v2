@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import '../api/flowly_api_service.dart';
+
 class DeezerTrackData {
   const DeezerTrackData({
     required this.id,
@@ -89,6 +91,15 @@ class DeezerService {
     int trackId, {
     int limit = 25,
   }) async {
+    if (FlowLyApiService.instance.isConfigured) {
+      try {
+        final data = await FlowLyApiService.instance.fetchSimilarData(trackId);
+        final tracks = _parseTrackList(jsonEncode({'data': data['data']}));
+        return tracks.take(limit).toList(growable: false);
+      } catch (_) {
+        // Direct Deezer Radio remains the fallback if the API or Last.fm is down.
+      }
+    }
     final body = await _fetchBody(
       '/track/$trackId/radio',
       '/track/$trackId/similar',
