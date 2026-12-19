@@ -46,7 +46,7 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
       if (_lastMediaId != null || _lastIsPlaying != false) {
         _lastMediaId = null;
         mediaItem.add(null);
-        playbackState.add(const PlaybackState(
+        playbackState.add(PlaybackState(
           controls: <MediaControl>[],
           processingState: AudioProcessingState.idle,
           playing: false,
