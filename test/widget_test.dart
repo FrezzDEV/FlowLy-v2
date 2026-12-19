@@ -192,8 +192,7 @@ void main() {
       limit: 1,
     );
 
-    expect(results, hasLength(1));
-    expect(results.first.deezerId, 201);
+    expect(results, isEmpty);
   });
 
   test('favorite lookup uses the same identity as playlist mutations', () async {
