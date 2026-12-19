@@ -417,8 +417,9 @@ class PlayerController extends ChangeNotifier {
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
+    SharedPreferences? preferences;
     try {
-      final preferences = await SharedPreferences.getInstance();
+      preferences = await SharedPreferences.getInstance();
       _recentSearchQueries
         ..clear()
         ..addAll(preferences.getStringList(_recentSearchesKey) ?? const <String>[]);
@@ -428,9 +429,16 @@ class PlayerController extends ChangeNotifier {
       _recentlyPlayed
         ..clear()
         ..addAll(_readStoredTracks(preferences.getString(_recentlyPlayedKey)));
+
       final encoded = preferences.getString(_playlistStorageKey);
       if (encoded != null) {
-        final decoded = jsonDecode(encoded);
+        Object? decoded;
+        try {
+          decoded = jsonDecode(encoded);
+        } catch (_) {
+          // Preserve damaged user data before writing a clean playlist snapshot.
+          await preferences.setString('$_playlistStorageKey.corrupt', encoded);
+        }
         if (decoded is List) {
           final loaded = <MusicPlaylist>[];
           for (final item in decoded) {
@@ -444,9 +452,7 @@ class PlayerController extends ChangeNotifier {
             if (savedTracks is List) {
               for (final saved in savedTracks) {
                 if (saved is! Map) continue;
-                final title = saved['title'];
-                final artist = saved['artist'];
-                if (title is! String || artist is! String) continue;
+                if (saved['title'] is! String || saved['artist'] is! String) continue;
                 final restored = _trackFromJson(saved);
                 if (restored != null) tracks.add(restored);
               }
@@ -470,40 +476,38 @@ class PlayerController extends ChangeNotifier {
       }
       _ensureSystemPlaylists();
       await _persistPlaylists(preferences: preferences);
+    } catch (_) {
+      // Catalog loading is independent from preferences or local-library errors.
+      _ensureSystemPlaylists();
+    }
 
-      // Deezer supplies public catalog metadata and artwork for this test build.
-      // Local Favorites and Downloads remain app-owned playlists.
-      try {
-        final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
-        if (remoteTracks.isNotEmpty) {
-          catalog = remoteTracks.map((item) => PlayerTrack(
-            title: item.title,
-            artist: item.artist,
-            album: item.album,
-            color: const Color(0xFF343943),
-            icon: Icons.music_note_rounded,
-            duration: Duration(seconds: item.durationSeconds),
-            imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
-            deezerId: item.id,
-            previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
-            deezerLink: item.link,
-            artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
-            deezerArtistId: item.artistId,
-            deezerAlbumId: item.albumId,
-            albumTrackCount: item.albumTrackCount,
-          )).toList(growable: false);
-          if (_currentTrack.title.isEmpty && catalog.isNotEmpty) {
-            _currentTrack = catalog.first;
-          }
-          _progress = 0;
-          _playQueue = List<PlayerTrack>.from(catalog);
+    try {
+      final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
+      if (remoteTracks.isNotEmpty) {
+        catalog = remoteTracks.map((item) => PlayerTrack(
+          title: item.title,
+          artist: item.artist,
+          album: item.album,
+          color: const Color(0xFF343943),
+          icon: Icons.music_note_rounded,
+          duration: Duration(seconds: item.durationSeconds),
+          imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
+          deezerId: item.id,
+          previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
+          deezerLink: item.link,
+          artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
+          deezerArtistId: item.artistId,
+          deezerAlbumId: item.albumId,
+          albumTrackCount: item.albumTrackCount,
+        )).toList(growable: false);
+        if (_currentTrack.title.isEmpty && catalog.isNotEmpty) {
+          _currentTrack = catalog.first;
         }
-      } catch (_) {
-        // An unavailable Deezer API leaves the local library usable.
+        _progress = 0;
+        _playQueue = List<PlayerTrack>.from(catalog);
       }
     } catch (_) {
-      // The app remains usable in environments without a platform store.
-      _ensureSystemPlaylists();
+      // Keep the local library available when both API and provider are offline.
     }
     notifyListeners();
   }
