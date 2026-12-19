@@ -108,7 +108,7 @@ class MusicRecommendationEngine {
 
   static String _normalize(String value) => value
       .toLowerCase()
-      .replaceAll(RegExp(r'[^a-zа-яё0-9]+', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'[^a-zа-яёіїєґ0-9]+', caseSensitive: false), ' ')
       .trim();
 
   static Set<String> _tokens(String value) => _normalize(value)
@@ -122,7 +122,7 @@ class MusicRecommendationEngine {
     if (a.isEmpty || b.isEmpty) return 0;
     final intersection = a.intersection(b).length;
     final union = a.union(b).length;
-    return union == 0 ? 0 : intersection / union;
+    return union == 0 ? 0.0 : intersection / union;
   }
 
   static String _identity(PlayerTrack track) => track.deezerId != null
