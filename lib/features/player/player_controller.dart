@@ -789,13 +789,18 @@ class PlayerController extends ChangeNotifier {
     if (_activeDownloads.containsKey(key)) {
       throw StateError('Загрузка этого трека уже выполняется.');
     }
-    final videoId = await FlowLyApiService.instance.resolveYouTubeVideoId(id);
-    final streamUrl = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
     final client = http.Client();
     _activeDownloads[key] = client;
-    Directory? tempDirectory;
     File? partialFile;
     try {
+      final videoId = await FlowLyApiService.instance.resolveYouTubeVideoId(id);
+      if (!_activeDownloads.containsKey(key)) {
+        throw StateError('Загрузка отменена.');
+      }
+      final streamUrl = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
+      if (!_activeDownloads.containsKey(key)) {
+        throw StateError('Загрузка отменена.');
+      }
       final root = await getApplicationDocumentsDirectory();
       final directory = Directory('${root.path}/FlowLy/downloads');
       await directory.create(recursive: true);
