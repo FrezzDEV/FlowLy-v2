@@ -37,11 +37,14 @@ class FlowLyApiService {
     });
   }
 
-  Future<String> resolveYouTubeVideoId(int deezerId) async {
+  Future<String> resolveYouTubeVideoId(int deezerId, {bool refresh = false}) async {
     if (!isConfigured) {
       throw StateError('FLOWLY_API_BASE_URL is not configured');
     }
-    final response = await http.get(_uri('/track/$deezerId/stream'))
+    final response = await http.get(_uri(
+      '/track/$deezerId/stream',
+      refresh ? {'refresh': 'true'} : null,
+    ))
         .timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
       throw FlowLyApiException(
