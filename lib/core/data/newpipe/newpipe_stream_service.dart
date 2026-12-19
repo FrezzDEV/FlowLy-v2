@@ -1,12 +1,19 @@
 import 'package:flutter/services.dart';
 
+class ResolvedAudioStream {
+  const ResolvedAudioStream({required this.url, required this.extension});
+
+  final String url;
+  final String extension;
+}
+
 class NewPipeStreamService {
   NewPipeStreamService._();
   static final instance = NewPipeStreamService._();
   static const MethodChannel _channel =
       MethodChannel('com.frezzdev.flowly/newpipe');
 
-  Future<String> resolveAudioUrl(String videoId) async {
+  Future<ResolvedAudioStream> resolveAudioStream(String videoId) async {
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'resolveAudioStream',
       <String, dynamic>{'videoId': videoId},
@@ -25,6 +32,21 @@ class NewPipeStreamService {
         message: 'NewPipe Extractor returned an invalid HTTPS audio URL.',
       );
     }
-    return uri.toString();
+
+    final format = (result?['format'] ?? '').toString().toLowerCase();
+    final extension = switch (format) {
+      'm4a' || 'mp4' => 'm4a',
+      'webm' || 'webma' || 'opus' || 'webma_opus' => 'webm',
+      'mp3' => 'mp3',
+      'ogg' => 'ogg',
+      _ => throw PlatformException(
+          code: 'UNSUPPORTED_AUDIO_FORMAT',
+          message: 'NewPipe returned an unsupported audio format.',
+        ),
+    };
+    return ResolvedAudioStream(url: uri.toString(), extension: extension);
   }
+
+  Future<String> resolveAudioUrl(String videoId) async =>
+      (await resolveAudioStream(videoId)).url;
 }
