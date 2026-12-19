@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 
 import '../../core/data/lyrics/lrclib_service.dart';
 import 'player_controller.dart';
@@ -41,6 +42,8 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   int _activeLine = -1;
   int _request = 0;
   double _topOverscroll = 0;
+  Color _coverAccent = const Color(0xFFE6008D);
+  Color _coverAccentSecondary = const Color(0xFF6D28D9);
 
   String _trackId(PlayerTrack track) =>
       track.deezerId?.toString() ?? '${track.title}|${track.artist}';
@@ -58,6 +61,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     })..start();
     widget.player.addListener(_onPlayerChanged);
     _loadForCurrentTrack();
+    unawaited(_loadCoverPalette());
   }
 
   @override
@@ -79,6 +83,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   Future<void> _loadForCurrentTrack() async {
     final track = widget.player.currentTrack;
     final id = _trackId(track);
+    unawaited(_loadCoverPalette(track));
     final request = ++_request;
     _loadedTrackId = id;
     _lyrics = null;
@@ -109,6 +114,102 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     }
   }
 
+  Future<void> _loadCoverPalette([PlayerTrack? source]) async {
+    final track = source ?? widget.player.currentTrack;
+    final url = track.imageUrl;
+    if (url == null || url.isEmpty) return;
+    final trackId = _trackId(track);
+    try {
+      final response = await NetworkAssetBundle(Uri.parse(url)).load(url);
+      final codec = await ui.instantiateImageCodec(
+        response.buffer.asUint8List(),
+        targetWidth: 24,
+        targetHeight: 24,
+      );
+      try {
+        final frame = await codec.getNextFrame();
+        try {
+          final bytes = await frame.image.toByteData(
+            format: ui.ImageByteFormat.rawRgba,
+          );
+          if (bytes == null) return;
+          var red = 0;
+          var green = 0;
+          var blue = 0;
+          var count = 0;
+          for (var offset = 0; offset < bytes.lengthInBytes; offset += 16) {
+            if (bytes.getUint8(offset + 3) < 128) continue;
+            red += bytes.getUint8(offset);
+            green += bytes.getUint8(offset + 1);
+            blue += bytes.getUint8(offset + 2);
+            count++;
+          }
+          if (count == 0) return;
+          final sampled = Color.fromARGB(
+            255,
+            (red / count).round(),
+            (green / count).round(),
+            (blue / count).round(),
+          );
+          final hsl = HSLColor.fromColor(sampled);
+          final vivid = hsl
+              .withSaturation(math.max(.58, hsl.saturation).toDouble())
+              .withLightness(.46)
+              .toColor();
+          if (!mounted || trackId != _trackId(widget.player.currentTrack)) return;
+          setState(() {
+            _coverAccent = Color.lerp(
+              vivid,
+              const Color(0xFFE6008D),
+              .32,
+            )!;
+            _coverAccentSecondary = Color.lerp(
+              vivid,
+              const Color(0xFF6D28D9),
+              .58,
+            )!;
+          });
+        } finally {
+          frame.image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    } catch (_) {
+      // Keep the Cadillac-inspired fuchsia/violet palette if artwork is offline.
+    }
+  }
+
+  List<double> _hueRotationMatrix(double angle) {
+    final cosine = math.cos(angle);
+    final sine = math.sin(angle);
+    return [
+      .213 + cosine * .787 - sine * .213,
+      .715 - cosine * .715 - sine * .715,
+      .072 - cosine * .072 + sine * .928, 0, 0,
+      .213 - cosine * .213 + sine * .143,
+      .715 + cosine * .285 + sine * .140,
+      .072 - cosine * .072 - sine * .283, 0, 0,
+      .213 - cosine * .213 - sine * .787,
+      .715 - cosine * .715 + sine * .715,
+      .072 + cosine * .928 + sine * .072, 0, 0,
+      0, 0, 0, 1, 0,
+    ];
+  }
+
+  List<double> _saturationMatrix(double saturation) => [
+    .213 + .787 * saturation,
+    .715 - .715 * saturation,
+    .072 - .072 * saturation, 0, 0,
+    .213 - .213 * saturation,
+    .715 + .285 * saturation,
+    .072 - .072 * saturation, 0, 0,
+    .213 - .213 * saturation,
+    .715 - .715 * saturation,
+    .072 + .928 * saturation, 0, 0,
+    0, 0, 0, 1, 0,
+  ];
+
   void _scrollToActive(int active) {
     if (active < 0 || active == _activeLine) return;
     _activeLine = active;
@@ -130,11 +231,16 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     animation: _breath,
     builder: (context, _) {
       final pulse = Curves.easeInOutSine.transform(_breath.value);
+      final hueAngle = pulse * 14 * math.pi / 180;
       return Transform.scale(
         scale: ui.lerpDouble(1.18, 1.08, widget.progress)! + pulse * .012,
-        child: ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: 60, sigmaY: 60),
-          child: Stack(
+        child: ColorFiltered(
+          colorFilter: ui.ColorFilter.matrix(_saturationMatrix(1.55)),
+          child: ColorFiltered(
+            colorFilter: ui.ColorFilter.matrix(_hueRotationMatrix(hueAngle)),
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 60, sigmaY: 60),
+              child: Stack(
             fit: StackFit.expand,
             children: [
               const ColoredBox(color: Color(0xFF1A0D2E)),
@@ -145,8 +251,8 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                 height: 470,
                 child: DecoratedBox(decoration: BoxDecoration(
                   gradient: RadialGradient(colors: [
-                    const Color(0xFFE6008D).withValues(alpha: .76),
-                    const Color(0xFFE6008D).withValues(alpha: 0),
+                    _coverAccent.withValues(alpha: .76),
+                    _coverAccent.withValues(alpha: 0),
                   ]),
                 )),
               ),
@@ -157,8 +263,8 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                 height: 470,
                 child: DecoratedBox(decoration: BoxDecoration(
                   gradient: RadialGradient(colors: [
-                    const Color(0xFF6D28D9).withValues(alpha: .82),
-                    const Color(0xFF6D28D9).withValues(alpha: 0),
+                    _coverAccentSecondary.withValues(alpha: .82),
+                    _coverAccentSecondary.withValues(alpha: 0),
                   ]),
                 )),
               ),
@@ -175,6 +281,8 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                 )),
               ),
             ],
+              ),
+            ),
           ),
         ),
       );
