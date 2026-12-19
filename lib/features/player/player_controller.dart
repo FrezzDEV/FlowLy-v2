@@ -151,23 +151,9 @@ class MusicRecommendationEngine {
       seeds.add((track: favorite, weight: 1.35));
     }
 
-    // Cold start: before the user has listening history, use the locally
-    // available catalog as a starter feed instead of hiding recommendations.
-    if (seeds.isEmpty) {
-      final available = <String, PlayerTrack>{};
-      for (final candidate in candidates) {
-        available.putIfAbsent(_identity(candidate), () => candidate);
-      }
-      final indexedTracks = available.values.toList().asMap().entries.toList();
-      indexedTracks.sort((a, b) {
-        final byAffinity = b.value.recommendationAffinity
-            .compareTo(a.value.recommendationAffinity);
-        return byAffinity != 0 ? byAffinity : a.key.compareTo(b.key);
-      });
-      return List<PlayerTrack>.unmodifiable(
-        indexedTracks.take(limit).map((entry) => entry.value),
-      );
-    }
+    // No listening signal means there is no defensible personal recommendation.
+    // Do not disguise a generic global chart as a personalized feed.
+    if (seeds.isEmpty) return const <PlayerTrack>[];
 
     final scored = <({PlayerTrack track, double score})>[];
     final seen = <String>{};
@@ -238,6 +224,7 @@ class PlayerController extends ChangeNotifier {
   static const String _recentSearchesKey = 'flowly.search.history.v1';
   static const String _recentSearchTracksKey = 'flowly.search.tracks.v1';
   static const String _recentlyPlayedKey = 'flowly.recently.played.v1';
+  static const String _playCountsKey = 'flowly.play.counts.v1';
   static const String _recommendationCandidatesKey =
       'flowly.recommendation.candidates.v1';
 
@@ -268,6 +255,7 @@ class PlayerController extends ChangeNotifier {
   final List<String> _recentSearchQueries = <String>[];
   final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
   final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
+  final Map<String, int> _playCounts = <String, int>{};
   final List<PlayerTrack> _recommendationCandidates = <PlayerTrack>[];
   List<PlayerTrack> _recommendations = <PlayerTrack>[];
   List<PlayerTrack> _playQueue = <PlayerTrack>[];
@@ -345,6 +333,26 @@ class PlayerController extends ChangeNotifier {
   ];
 
   PlayerTrack get currentTrack => _currentTrack;
+
+  /// Tracks ranked by plays recorded by this FlowLy installation.
+  List<PlayerTrack> get popularTracks {
+    final known = <String, PlayerTrack>{};
+    for (final track in [...catalog, ..._recentlyPlayed,
+      ...(playlistById(favoritesPlaylistId)?.tracks ?? const <PlayerTrack>[])]) {
+      known.putIfAbsent(_trackKey(track), () => track);
+    }
+    final ranked = known.entries
+        .where((entry) => (_playCounts[entry.key] ?? 0) > 0)
+        .toList()
+      ..sort((a, b) {
+        final byPlays = (_playCounts[b.key] ?? 0).compareTo(_playCounts[a.key] ?? 0);
+        return byPlays != 0 ? byPlays : a.value.title.compareTo(b.value.title);
+      });
+    return List<PlayerTrack>.unmodifiable(ranked.take(8).map((entry) => entry.value));
+  }
+
+  String _trackKey(PlayerTrack track) => track.deezerId?.toString() ??
+      '${track.title.toLowerCase()}|${track.artist.toLowerCase()}';
   bool get isPlaying => _isPlaying;
   bool get shouldKeepAudioServiceForeground => _isPlaying || _isResolvingTrack;
   bool get isFavorite => playlistById(favoritesPlaylistId)?.tracks.any(
@@ -410,6 +418,8 @@ class PlayerController extends ChangeNotifier {
         item.title == track.title &&
         item.artist == track.artist);
     _recentlyPlayed.insert(0, track);
+    final playKey = _trackKey(track);
+    _playCounts[playKey] = (_playCounts[playKey] ?? 0) + 1;
     if (_recentlyPlayed.length > 20) _recentlyPlayed.removeLast();
     _refreshRecommendations();
     notifyListeners();
@@ -487,6 +497,7 @@ class PlayerController extends ChangeNotifier {
         _recentlyPlayedKey,
         jsonEncode(_recentlyPlayed.map(_trackToJson).toList()),
       );
+      await preferences.setString(_playCountsKey, jsonEncode(_playCounts));
     } catch (_) {
       // Keep the in-memory history if local storage is unavailable.
     }
@@ -614,6 +625,20 @@ class PlayerController extends ChangeNotifier {
       _recentlyPlayed
         ..clear()
         ..addAll(_readStoredTracks(preferences.getString(_recentlyPlayedKey)));
+      final savedPlayCounts = preferences.getString(_playCountsKey);
+      if (savedPlayCounts != null) {
+        try {
+          final decodedCounts = jsonDecode(savedPlayCounts);
+          if (decodedCounts is Map) {
+            _playCounts
+              ..clear()
+              ..addEntries(decodedCounts.entries.where((entry) => entry.key is String && entry.value is num)
+                  .map((entry) => MapEntry(entry.key as String, (entry.value as num).toInt())));
+          }
+        } catch (_) {
+          _playCounts.clear();
+        }
+      }
       _recommendationCandidates
         ..clear()
         ..addAll(
@@ -703,9 +728,6 @@ class PlayerController extends ChangeNotifier {
         deezerAlbumId: item.albumId,
         albumTrackCount: item.albumTrackCount,
       )).toList(growable: false);
-      if (_currentTrack.title.isEmpty && catalog.isNotEmpty) {
-        _currentTrack = catalog.first;
-      }
       if (_playQueue.isEmpty) {
         _playQueue = List<PlayerTrack>.from(catalog);
       }
