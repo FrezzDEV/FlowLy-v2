@@ -82,7 +82,9 @@ class FlowLyAudioHandler extends BaseAudioHandler {
     final duration = _player.currentTrack.playbackDuration;
     if (duration.inMilliseconds <= 0) return;
     _player.seek(
-      (position.inMilliseconds / duration.inMilliseconds).clamp(0.0, 1.0),
+      (position.inMilliseconds / duration.inMilliseconds)
+          .clamp(0.0, 1.0)
+          .toDouble(),
     );
   }
 
