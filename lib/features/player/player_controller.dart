@@ -90,7 +90,6 @@ class PlayerController extends ChangeNotifier {
   // Real catalog entries are loaded from Deezer. No fabricated demo tracks.
   static List<PlayerTrack> catalog = <PlayerTrack>[];
 
-  int _currentIndex = 0;
   PlayerTrack _currentTrack = const PlayerTrack(
     title: '',
     artist: '',
@@ -464,7 +463,6 @@ class PlayerController extends ChangeNotifier {
             deezerAlbumId: item.albumId,
             albumTrackCount: item.albumTrackCount,
           )).toList(growable: false);
-          _currentIndex = 0;
           if (_currentTrack.title.isEmpty && catalog.isNotEmpty) {
             _currentTrack = catalog.first;
           }
@@ -641,7 +639,6 @@ class PlayerController extends ChangeNotifier {
     _currentTrack = track;
     final index = catalog.indexWhere((item) => _sameTrack(item, track));
     if (index >= 0) {
-      _currentIndex = index;
       if (_playQueue.isEmpty || !_playQueue.any((item) => _sameTrack(item, track))) {
         _playQueue = [track, ...catalog.where((item) => !_sameTrack(item, track))];
       }

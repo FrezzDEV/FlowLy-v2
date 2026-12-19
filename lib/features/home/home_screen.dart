@@ -6,7 +6,6 @@ import '../../core/ui/flowly_skeleton.dart';
 import '../../navigation/circle_reveal_route.dart';
 import '../player/player_controller.dart';
 import '../library/playlist_detail_screen.dart';
-import '../library/playlist_sheets.dart';
 import '../player/draggable_player.dart';
 
 const _muted = Color(0xFFA5A6AC);
@@ -354,7 +353,7 @@ class HomeScreen extends StatelessWidget {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(16),
                         child: track.imageUrl == null
-                            ? const FlowLySkeletonBlock(size: 154, radius: 16)
+                            ? const FlowLyArtworkSkeleton(size: 154, radius: 16)
                             : Image.network(
                                 track.imageUrl!,
                                 width: 154,
