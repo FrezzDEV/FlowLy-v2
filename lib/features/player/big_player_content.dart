@@ -67,6 +67,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   bool _reduceMotion = false;
   TrackLyrics? _lyrics;
   final ScrollController _lyricsScrollController = ScrollController();
+  final Map<int, GlobalKey> _lyricsLineKeys = <int, GlobalKey>{};
   int _lastActiveLyricIndex = -1;
 
   PlayerController get _player => widget.player;
@@ -199,6 +200,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
       }
       _track = next;
       _lyrics = null;
+      _lyricsLineKeys.clear();
       _lastActiveLyricIndex = -1;
       if (_lyricsScrollController.hasClients) _lyricsScrollController.jumpTo(0);
       unawaited(_loadLyrics());
@@ -491,31 +493,56 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                           _lastActiveLyricIndex = active;
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             if (!mounted || !_lyricsScrollController.hasClients) return;
-                            final target = (active * 64.0)
-                                .clamp(0.0, _lyricsScrollController.position.maxScrollExtent);
-                            _lyricsScrollController.animateTo(
-                              target,
-                              duration: const Duration(milliseconds: 220),
-                              curve: Curves.easeOut,
+                            final lineContext = _lyricsLineKeys[active]?.currentContext;
+                            if (lineContext == null) return;
+                            unawaited(
+                              Scrollable.ensureVisible(
+                                lineContext,
+                                alignment: 0.35,
+                                alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
+                                duration: const Duration(milliseconds: 300),
+                                curve: Curves.easeOutCubic,
+                              ),
                             );
                           });
                         }
-                        return ListView.builder(
+                        return ListView(
                           controller: _lyricsScrollController,
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-                          itemCount: lyrics.synced.length,
-                          itemBuilder: (context, index) => GestureDetector(
-                            onTap: () => _seek(lyrics.synced[index].time.inMilliseconds / (_durationSeconds * 1000)),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 9),
-                              child: Text(lyrics.synced[index].text,
-                                style: TextStyle(
-                                  color: index == active ? Colors.white : Colors.white54,
-                                  fontSize: index == active ? 21 : 18,
-                                  fontWeight: index == active ? FontWeight.w700 : FontWeight.w500,
-                                )),
-                            ),
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            24,
+                            20,
+                            MediaQuery.sizeOf(context).height * 0.45,
                           ),
+                          children: List<Widget>.generate(lyrics.synced.length, (index) {
+                            final line = lyrics.synced[index];
+                            final lineKey = _lyricsLineKeys.putIfAbsent(
+                              index,
+                              () => GlobalKey(),
+                            );
+                            return GestureDetector(
+                              onTap: () => _seek(
+                                line.time.inMilliseconds /
+                                    (_durationSeconds * 1000),
+                              ),
+                              child: Padding(
+                                key: lineKey,
+                                padding: const EdgeInsets.symmetric(vertical: 9),
+                                child: Text(
+                                  line.text,
+                                  style: TextStyle(
+                                    color: index == active
+                                        ? Colors.white
+                                        : Colors.white54,
+                                    fontSize: index == active ? 21 : 18,
+                                    fontWeight: index == active
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }),
                         );
                       },
                     )
