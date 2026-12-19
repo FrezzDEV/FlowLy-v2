@@ -118,6 +118,16 @@ void main() {
       duration: Duration(minutes: 2, seconds: 50),
       deezerId: 102,
     );
+    const similarArtist = PlayerTrack(
+      title: 'Similar Sound',
+      artist: 'Similar Artist',
+      album: 'Debut',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3, seconds: 5),
+      deezerId: 103,
+      recommendationAffinity: .85,
+    );
     const unrelated = PlayerTrack(
       title: 'Classical Piano',
       artist: 'Piano Artist',
@@ -131,12 +141,13 @@ void main() {
     final results = MusicRecommendationEngine.recommend(
       history: const [seed],
       favorites: const [],
-      candidates: const [unrelated, sameArtist, seed],
+      candidates: const [unrelated, similarArtist, sameArtist, seed],
       limit: 10,
     );
 
-    expect(results, hasLength(1));
+    expect(results, hasLength(2));
     expect(results.first.deezerId, 102);
+    expect(results.map((track) => track.deezerId), contains(103));
     expect(results.map((track) => track.deezerId), isNot(contains(101)));
     expect(results.map((track) => track.deezerId), isNot(contains(104)));
   });

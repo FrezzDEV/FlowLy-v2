@@ -32,6 +32,7 @@ class PlayerTrack {
     this.deezerAlbumId,
     this.albumTrackCount,
     this.localAudioPath,
+    this.recommendationAffinity = 0,
   });
 
   final String title;
@@ -49,6 +50,8 @@ class PlayerTrack {
   final int? deezerAlbumId;
   final int? albumTrackCount;
   final String? localAudioPath;
+  /// Relative similarity confidence assigned to a candidate source (0..1).
+  final double recommendationAffinity;
 
   PlayerTrack copyWith({String? localAudioPath, bool clearLocalAudioPath = false}) => PlayerTrack(
     title: title, artist: artist, color: color, icon: icon, duration: duration,
@@ -56,6 +59,7 @@ class PlayerTrack {
     deezerLink: deezerLink, artistImageUrl: artistImageUrl, deezerArtistId: deezerArtistId,
     deezerAlbumId: deezerAlbumId, albumTrackCount: albumTrackCount,
     localAudioPath: clearLocalAudioPath ? null : (localAudioPath ?? this.localAudioPath),
+    recommendationAffinity: recommendationAffinity,
   );
 
   Duration get playbackDuration =>
@@ -151,7 +155,7 @@ class MusicRecommendationEngine {
     for (final candidate in candidates) {
       final identity = _identity(candidate);
       if (!seen.add(identity) || heard.contains(identity)) continue;
-      var score = 0.0;
+      var score = candidate.recommendationAffinity * 3.2;
       for (final seed in seeds) {
         final source = seed.track;
         final weight = seed.weight;
@@ -397,6 +401,7 @@ class PlayerController extends ChangeNotifier {
     'deezerAlbumId': track.deezerAlbumId,
     'albumTrackCount': track.albumTrackCount,
     'localAudioPath': track.localAudioPath,
+    'recommendationAffinity': track.recommendationAffinity,
   };
 
   PlayerTrack? _trackFromJson(dynamic raw) {
@@ -421,6 +426,9 @@ class PlayerController extends ChangeNotifier {
       deezerAlbumId: intValue(raw['deezerAlbumId']),
       albumTrackCount: intValue(raw['albumTrackCount']),
       localAudioPath: raw['localAudioPath']?.toString(),
+      recommendationAffinity: raw['recommendationAffinity'] is num
+          ? (raw['recommendationAffinity'] as num).toDouble().clamp(0.0, 1.0)
+          : 0,
     );
   }
 
@@ -681,7 +689,11 @@ class PlayerController extends ChangeNotifier {
     for (final track in [...catalog, ..._recommendationCandidates]) {
       final key = track.deezerId?.toString() ??
           '${track.title.toLowerCase()}|${track.artist.toLowerCase()}';
-      candidates.putIfAbsent(key, () => track);
+      final previous = candidates[key];
+      if (previous == null ||
+          track.recommendationAffinity > previous.recommendationAffinity) {
+        candidates[key] = track;
+      }
     }
     final favorites = playlistById(favoritesPlaylistId)?.tracks ??
         const <PlayerTrack>[];
@@ -929,7 +941,15 @@ class PlayerController extends ChangeNotifier {
     try {
       final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
       if (request != _radioRequest || related.isEmpty || !_sameTrack(_currentTrack, track)) return;
-      final mapped = related.map(_fromDeezer).toList(growable: false);
+      final mapped = related.asMap().entries.map((entry) {
+        final affinity = related.isEmpty
+            ? 0.0
+            : (1 - entry.key / related.length).clamp(0.0, 1.0).toDouble();
+        return _fromDeezer(
+          entry.value,
+          recommendationAffinity: affinity,
+        );
+      }).toList(growable: false);
       final seen = <String>{
         for (final item in _recommendationCandidates)
           item.deezerId?.toString() ??
@@ -981,7 +1001,10 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  PlayerTrack _fromDeezer(DeezerTrackData item) => PlayerTrack(
+  PlayerTrack _fromDeezer(
+    DeezerTrackData item, {
+    double recommendationAffinity = 0,
+  }) => PlayerTrack(
     title: item.title,
     artist: item.artist,
     album: item.album,
@@ -996,6 +1019,7 @@ class PlayerController extends ChangeNotifier {
     deezerArtistId: item.artistId,
     deezerAlbumId: item.albumId,
     albumTrackCount: item.albumTrackCount,
+    recommendationAffinity: recommendationAffinity,
   );
 
   Future<void> _playNextFromQueue() async {
