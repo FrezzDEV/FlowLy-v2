@@ -12,6 +12,10 @@ class FlowLyAudioHandler extends BaseAudioHandler {
   final PlayerController _player;
   String? _publishedTrackId;
   Duration? _publishedDuration;
+  Duration? _lastPublishedPosition;
+  bool? _lastPublishedPlaying;
+  bool? _lastPublishedFavorite;
+  String? _lastPlaybackTrackId;
 
   void _publishState() {
     final track = _player.currentTrack;
@@ -39,6 +43,17 @@ class FlowLyAudioHandler extends BaseAudioHandler {
     }
 
     final favorite = _player.isFavorite;
+    final position = _player.position;
+    final positionChanged = _lastPublishedPosition == null ||
+        (position - _lastPublishedPosition!).inMilliseconds.abs() >= 1000;
+    final stateChanged = _lastPlaybackTrackId != trackId ||
+        _lastPublishedPlaying != _player.isPlaying ||
+        _lastPublishedFavorite != favorite;
+    if (!stateChanged && !positionChanged) return;
+    _lastPlaybackTrackId = trackId;
+    _lastPublishedPlaying = _player.isPlaying;
+    _lastPublishedFavorite = favorite;
+    _lastPublishedPosition = position;
     playbackState.add(PlaybackState(
       controls: <MediaControl>[
         MediaControl.skipToPrevious,
@@ -58,8 +73,8 @@ class FlowLyAudioHandler extends BaseAudioHandler {
           ? AudioProcessingState.idle
           : AudioProcessingState.ready,
       playing: _player.isPlaying,
-      updatePosition: _player.position,
-      bufferedPosition: _player.position,
+      updatePosition: position,
+      bufferedPosition: position,
       speed: 1.0,
     ));
   }
