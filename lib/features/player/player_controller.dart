@@ -755,7 +755,7 @@ class PlayerController extends ChangeNotifier {
 
     url ??= track.previewUrl;
     if (url == null || url.isEmpty) {
-      _playbackError = 'Не удалось получить аудиопоток для этого трека.';
+      _playbackError = 'Для этого трека Deezer не предоставил preview и не удалось получить аудиопоток.';
       _isPlaying = false;
       notifyListeners();
       return;
