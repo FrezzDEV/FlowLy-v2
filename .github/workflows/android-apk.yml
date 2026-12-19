@@ -36,13 +36,14 @@ jobs:
               <uses-permission android:name="android.permission.WAKE_LOCK" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
           """
           content = content.replace(
               'xmlns:android="http://schemas.android.com/apk/res/android"',
               'xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"',
               1,
           )
-          content = content.replace("<application", permissions + "    <application", 1)
+          content = content.replace("<application", permissions + '    <application android:allowBackup="false"', 1)
           media_components = """
               <service android:name="com.ryanheise.audioservice.AudioService"
                   android:foregroundServiceType="mediaPlayback"
@@ -233,6 +234,8 @@ jobs:
           import com.ryanheise.audioservice.AudioServiceActivity
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
+          import android.os.Handler
+          import android.os.Looper
           import java.util.concurrent.Executors
 
           object FlowLyExtractorExecutor {
@@ -257,9 +260,9 @@ jobs:
                           FlowLyExtractorExecutor.executor.execute {
                               try {
                                   val stream = FlowLyNewPipe.resolveAudioStream(videoId)
-                                  runOnUiThread { result.success(stream) }
+                                  Handler(Looper.getMainLooper()).post { result.success(stream) }
                               } catch (error: Throwable) {
-                                  runOnUiThread { result.error("NEWPIPE_EXTRACTION_FAILED", error.message ?: error.javaClass.name, null) }
+                                  Handler(Looper.getMainLooper()).post { result.error("NEWPIPE_EXTRACTION_FAILED", error.message ?: error.javaClass.name, null) }
                               }
                           }
                       }
