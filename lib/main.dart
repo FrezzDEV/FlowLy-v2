@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:audio_service/audio_service.dart';
 import 'app.dart';
@@ -16,7 +17,7 @@ Future<void> main() async {
       androidStopForegroundOnPause: false,
     ),
   );
-  await PlayerController.instance.initialize();
   await FlowLyAccent.initialize();
   runApp(const FlowLyApp());
+  unawaited(PlayerController.instance.initialize());
 }
