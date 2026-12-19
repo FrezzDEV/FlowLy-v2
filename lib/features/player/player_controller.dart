@@ -121,6 +121,7 @@ class PlayerController extends ChangeNotifier {
   bool _hasAudioSource = false;
   bool _isFullTrackSource = false;
   int _audioRequest = 0;
+  int _lastProgressNotificationMs = 0;
   String? _playbackError;
   final AudioPlayer _audioPlayer = AudioPlayer();
   final ValueNotifier<int> searchHistoryRevision = ValueNotifier<int>(0);
@@ -166,7 +167,11 @@ class PlayerController extends ChangeNotifier {
       if (duration.inMilliseconds > 0) {
         _progress = (position.inMilliseconds / duration.inMilliseconds)
             .clamp(0.0, 1.0).toDouble();
-        notifyListeners();
+        final now = DateTime.now().millisecondsSinceEpoch;
+        if (now - _lastProgressNotificationMs >= 1000) {
+          _lastProgressNotificationMs = now;
+          notifyListeners();
+        }
       }
     });
     _audioPlayer.playbackEventStream.listen(
