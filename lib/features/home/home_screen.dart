@@ -169,8 +169,11 @@ class HomeScreen extends StatelessWidget {
                     child: Stack(
                       fit: StackFit.expand,
                       children: [
-                        const Positioned.fill(
-                          child: FlowLySkeletonBlock(radius: 14),
+                        Positioned.fill(
+                          child: playTracks[i].imageUrl == null
+                              ? const FlowLySkeletonBlock(radius: 14)
+                              : Image.network(playTracks[i].imageUrl!, fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => const FlowLySkeletonBlock(radius: 14)),
                         ),
                         const Positioned.fill(
                           child: DecoratedBox(
@@ -247,8 +250,11 @@ class HomeScreen extends StatelessWidget {
                   borderRadius: BorderRadius.circular(18),
                   child: Stack(
                     children: [
-                      const Positioned.fill(
-                        child: FlowLySkeletonBlock(radius: 18),
+                      Positioned.fill(
+                        child: track.imageUrl == null
+                            ? const FlowLySkeletonBlock(radius: 18)
+                            : Image.network(track.imageUrl!, fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => const FlowLySkeletonBlock(radius: 18)),
                       ),
                       const Positioned.fill(
                         child: DecoratedBox(
@@ -389,10 +395,13 @@ class HomeScreen extends StatelessWidget {
         ListTile(
           onTap: () => PlayerController.instance.playTrack(song),
           contentPadding: EdgeInsets.zero,
-          leading: const FlowLyArtworkSkeleton(
-            size: 54,
-            radius: 10,
-          ),
+          leading: song.imageUrl == null
+              ? const FlowLyArtworkSkeleton(size: 54, radius: 10)
+              : ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(song.imageUrl!, width: 54, height: 54, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const FlowLyArtworkSkeleton(size: 54, radius: 10)),
+                ),
           title: Text(song.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           subtitle: Text(song.artist, style: const TextStyle(color: _muted, fontSize: 13)),
           trailing: PopupMenuButton<String>(
