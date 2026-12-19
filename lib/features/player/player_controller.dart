@@ -102,7 +102,7 @@ class MusicPlaylist {
 /// service, or server-side user profile. External catalogs only expand candidates.
 class MusicRecommendationEngine {
   static const Set<String> _ignoredTokens = {
-    'feat', 'ft', 'official', 'audio', 'video', 'lyrics', 'remix',
+    'feat', 'ft', 'official', 'audio', 'video', 'lyrics', 'remix', 'artist',
     'version', 'prod', 'single', 'album', 'the', 'and', 'with',
   };
 
