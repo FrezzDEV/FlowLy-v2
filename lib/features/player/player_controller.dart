@@ -123,6 +123,7 @@ class PlayerController extends ChangeNotifier {
   int _audioRequest = 0;
   String? _playbackError;
   final AudioPlayer _audioPlayer = AudioPlayer();
+  final ValueNotifier<int> searchHistoryRevision = ValueNotifier<int>(0);
   final Map<String, http.Client> _activeDownloads = <String, http.Client>{};
   final List<String> _recentSearchQueries = <String>[];
   final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
@@ -209,12 +210,14 @@ class PlayerController extends ChangeNotifier {
     );
     _recentSearchQueries.insert(0, clean);
     if (_recentSearchQueries.length > 12) _recentSearchQueries.removeLast();
+    searchHistoryRevision.value++;
     notifyListeners();
     await _persistHistory();
   }
 
   Future<void> clearSearchQueries() async {
     _recentSearchQueries.clear();
+    searchHistoryRevision.value++;
     notifyListeners();
     await _persistHistory();
   }
@@ -228,6 +231,7 @@ class PlayerController extends ChangeNotifier {
         item.artist == track.artist);
     _recentSearchTracks.insert(0, track);
     if (_recentSearchTracks.length > 20) _recentSearchTracks.removeLast();
+    searchHistoryRevision.value++;
     notifyListeners();
     await _persistHistory();
   }
@@ -1077,6 +1081,7 @@ class PlayerController extends ChangeNotifier {
   void dispose() {
     _audioRequest++;
     _audioPlayer.dispose();
+    searchHistoryRevision.dispose();
     super.dispose();
   }
 }
