@@ -126,7 +126,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-        animation: _player,
+        animation: _player.searchHistoryRevision,
         builder: (context, _) => SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(20),
