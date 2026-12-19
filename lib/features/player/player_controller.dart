@@ -158,10 +158,15 @@ class MusicRecommendationEngine {
       for (final candidate in candidates) {
         available.putIfAbsent(_identity(candidate), () => candidate);
       }
-      final starterTracks = available.values.toList()
-        ..sort((a, b) => b.recommendationAffinity
-            .compareTo(a.recommendationAffinity));
-      return List<PlayerTrack>.unmodifiable(starterTracks.take(limit));
+      final indexedTracks = available.values.toList().asMap().entries.toList();
+      indexedTracks.sort((a, b) {
+        final byAffinity = b.value.recommendationAffinity
+            .compareTo(a.value.recommendationAffinity);
+        return byAffinity != 0 ? byAffinity : a.key.compareTo(b.key);
+      });
+      return List<PlayerTrack>.unmodifiable(
+        indexedTracks.take(limit).map((entry) => entry.value),
+      );
     }
 
     final scored = <({PlayerTrack track, double score})>[];
