@@ -125,9 +125,10 @@ class MusicRecommendationEngine {
     return union == 0 ? 0.0 : intersection / union;
   }
 
-  static String _identity(PlayerTrack track) => track.deezerId != null
-      ? 'id:${track.deezerId}'
-      : 'text:${_normalize(track.title)}|${_normalize(track.artist)}';
+  // Use title + artist even when only one copy has a provider ID. This
+  // prevents imported/local tracks from reappearing as "new" recommendations.
+  static String _identity(PlayerTrack track) =>
+      'text:${_normalize(track.title)}|${_normalize(track.artist)}';
 
   static List<PlayerTrack> recommend({
     required Iterable<PlayerTrack> history,
