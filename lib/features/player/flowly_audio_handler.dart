@@ -43,21 +43,22 @@ class FlowLyAudioHandler extends BaseAudioHandler {
     }
 
     final favorite = _player.isFavorite;
+    final servicePlaying = _player.shouldKeepAudioServiceForeground;
     final position = _player.position;
     final positionChanged = _lastPublishedPosition == null ||
         (position - _lastPublishedPosition!).inMilliseconds.abs() >= 1000;
     final stateChanged = _lastPlaybackTrackId != trackId ||
-        _lastPublishedPlaying != _player.isPlaying ||
+        _lastPublishedPlaying != servicePlaying ||
         _lastPublishedFavorite != favorite;
     if (!stateChanged && !positionChanged) return;
     _lastPlaybackTrackId = trackId;
-    _lastPublishedPlaying = _player.isPlaying;
+    _lastPublishedPlaying = servicePlaying;
     _lastPublishedFavorite = favorite;
     _lastPublishedPosition = position;
     playbackState.add(PlaybackState(
       controls: <MediaControl>[
         MediaControl.skipToPrevious,
-        _player.isPlaying ? MediaControl.pause : MediaControl.play,
+        servicePlaying ? MediaControl.pause : MediaControl.play,
         MediaControl.skipToNext,
         MediaControl.custom(
           name: 'favorite',
@@ -72,7 +73,7 @@ class FlowLyAudioHandler extends BaseAudioHandler {
       processingState: track.title.isEmpty
           ? AudioProcessingState.idle
           : AudioProcessingState.ready,
-      playing: _player.isPlaying,
+      playing: servicePlaying,
       updatePosition: position,
       bufferedPosition: position,
       speed: 1.0,
@@ -81,7 +82,7 @@ class FlowLyAudioHandler extends BaseAudioHandler {
 
   @override
   Future<void> play() async {
-    if (!_player.isPlaying) await _player.togglePlay();
+    if (!_player.shouldKeepAudioServiceForeground) await _player.togglePlay();
   }
 
   @override

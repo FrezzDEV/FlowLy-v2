@@ -271,7 +271,9 @@ class DraggableViewState extends State<DraggableView>
                     height: artSize,
                     child: ClipRRect(
                       clipBehavior: Clip.antiAliasWithSaveLayer,
-                      borderRadius: BorderRadius.circular(lerpDouble(artSize * .08, 10, lyricsT)!),
+                      borderRadius: BorderRadius.circular(
+                        lerpDouble(lerpDouble(3.2, 28, t)!, 10, lyricsT)!,
+                      ),
                       child: AnimatedBuilder(
                         animation: _coverReveal,
                         builder: (context, _) {

@@ -253,6 +253,7 @@ class PlayerController extends ChangeNotifier {
     duration: Duration.zero,
   );
   bool _isPlaying = false;
+  bool _isResolvingTrack = false;
   double _progress = 0;
   bool _initialized = false;
   bool _hasAudioSource = false;
@@ -295,6 +296,9 @@ class PlayerController extends ChangeNotifier {
 
   PlayerController._() {
     _audioPlayer.playerStateStream.listen((state) {
+      if (state.playing || state.processingState == ProcessingState.completed) {
+        _isResolvingTrack = false;
+      }
       _isPlaying = state.playing;
       if (state.processingState == ProcessingState.completed) {
         _isPlaying = false;
@@ -342,6 +346,7 @@ class PlayerController extends ChangeNotifier {
 
   PlayerTrack get currentTrack => _currentTrack;
   bool get isPlaying => _isPlaying;
+  bool get shouldKeepAudioServiceForeground => _isPlaying || _isResolvingTrack;
   bool get isFavorite => playlistById(favoritesPlaylistId)?.tracks.any(
         (track) => _sameTrack(track, _currentTrack),
       ) ?? false;
@@ -935,6 +940,10 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     _audioRequest++;
+    // Keep the media session in its active state while a replacement stream is
+    // resolved. Otherwise Android may demote/kill the service between tracks.
+    _isResolvingTrack = true;
+    notifyListeners();
     try {
       await _audioPlayer.pause();
     } catch (_) {}
@@ -1354,6 +1363,7 @@ class PlayerController extends ChangeNotifier {
           _audioPlayer.play().catchError((Object error) {
             if (request != _audioRequest) return;
             _playbackError = error.toString();
+            _isResolvingTrack = false;
             _isPlaying = false;
             notifyListeners();
           });
@@ -1379,6 +1389,7 @@ class PlayerController extends ChangeNotifier {
         _audioPlayer.play().catchError((Object error) {
           if (request != _audioRequest) return;
           _playbackError = error.toString();
+          _isResolvingTrack = false;
           _isPlaying = false;
           notifyListeners();
         });
@@ -1407,6 +1418,7 @@ class PlayerController extends ChangeNotifier {
     url ??= track.previewUrl;
     if (url == null || url.isEmpty) {
       _playbackError = 'Для этого трека Deezer не предоставил preview и не удалось получить аудиопоток.';
+      _isResolvingTrack = false;
       _isPlaying = false;
       notifyListeners();
       return;
@@ -1425,6 +1437,7 @@ class PlayerController extends ChangeNotifier {
       _audioPlayer.play().catchError((Object error) {
         if (request != _audioRequest) return;
         _playbackError = error.toString();
+        _isResolvingTrack = false;
         _isPlaying = false;
         notifyListeners();
       });
@@ -1432,6 +1445,7 @@ class PlayerController extends ChangeNotifier {
       if (request != _audioRequest) return;
       _hasAudioSource = false;
       _isFullTrackSource = false;
+      _isResolvingTrack = false;
       _isPlaying = false;
       _playbackError = error.toString();
       notifyListeners();
@@ -1482,7 +1496,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> pausePlayback() async {
-    if (!_isPlaying) return;
+    if (!_isPlaying && !_isResolvingTrack) return;
+    _isResolvingTrack = false;
     try {
       await _audioPlayer.pause();
     } catch (error) {
@@ -1494,7 +1509,8 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> togglePlay() async {
     try {
-      if (_isPlaying) {
+      if (_isPlaying || _isResolvingTrack) {
+        _isResolvingTrack = false;
         await _audioPlayer.pause();
         return;
       }
@@ -1519,6 +1535,7 @@ class PlayerController extends ChangeNotifier {
       }
       await _startPreview(_currentTrack);
     } catch (error) {
+      _isResolvingTrack = false;
       _playbackError = error.toString();
       _isPlaying = false;
       notifyListeners();

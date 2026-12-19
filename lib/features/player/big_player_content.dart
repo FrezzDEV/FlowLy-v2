@@ -586,9 +586,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
               label: 'Открыть текст песни',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: onOpenLyrics,
-                onVerticalDragUpdate: (details) => onLyricsDragUpdate(details.primaryDelta ?? 0),
-                onVerticalDragEnd: (details) => onLyricsDragEnd(details.primaryVelocity ?? 0),
+                onTap: widget.onOpenLyrics,
+                onVerticalDragUpdate: (details) => widget.onLyricsDragUpdate(details.primaryDelta ?? 0),
+                onVerticalDragEnd: (details) => widget.onLyricsDragEnd(details.primaryVelocity ?? 0),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(color: Colors.white.withValues(alpha: .08), borderRadius: BorderRadius.circular(24)),
