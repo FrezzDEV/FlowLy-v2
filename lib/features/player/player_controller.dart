@@ -121,6 +121,7 @@ class PlayerController extends ChangeNotifier {
   bool _hasAudioSource = false;
   bool _isFullTrackSource = false;
   int _audioRequest = 0;
+  Future<void> _sourceChangeQueue = Future<void>.value();
   int _lastProgressNotificationMs = 0;
   String? _playbackError;
   final AudioPlayer _audioPlayer = AudioPlayer();
@@ -912,6 +913,22 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  Future<void> _applyAudioSource(
+    int request,
+    Future<void> Function() apply,
+  ) async {
+    final previous = _sourceChangeQueue;
+    final completer = Completer<void>();
+    _sourceChangeQueue = completer.future;
+    try {
+      await previous;
+      if (request != _audioRequest) return;
+      await apply();
+    } finally {
+      completer.complete();
+    }
+  }
+
   Future<void> _startPreview(PlayerTrack track) async {
     final request = ++_audioRequest;
     String? url;
@@ -925,7 +942,7 @@ class PlayerController extends ChangeNotifier {
       try {
         final localFile = File(localPath);
         if (await localFile.exists()) {
-          await _audioPlayer.setFilePath(localPath);
+          await _applyAudioSource(request, () => _audioPlayer.setFilePath(localPath));
           if (request != _audioRequest) return;
           _isFullTrackSource = true;
           _hasAudioSource = true;
@@ -966,7 +983,7 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     try {
-      await _audioPlayer.setUrl(url);
+      await _applyAudioSource(request, () => _audioPlayer.setUrl(url));
       if (request != _audioRequest) return;
       _isFullTrackSource = fullTrack;
       _hasAudioSource = true;
@@ -1012,7 +1029,10 @@ class PlayerController extends ChangeNotifier {
       if (request != _audioRequest) return;
       final url = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
       if (request != _audioRequest) return;
-      await _audioPlayer.setUrl(url, initialPosition: resumeAt);
+      await _applyAudioSource(
+        request,
+        () => _audioPlayer.setUrl(url, initialPosition: resumeAt),
+      );
       if (request != _audioRequest) return;
       _streamResolvedAt = DateTime.now();
       _hasAudioSource = true;
