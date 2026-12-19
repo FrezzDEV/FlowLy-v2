@@ -122,7 +122,7 @@ jobs:
           raw.mkdir(parents=True, exist_ok=True)
           (raw / "keep.xml").write_text(
               '<resources xmlns:tools="http://schemas.android.com/tools" '
-              'tools:keep="@drawable/ic_flowly_*" />\\n',
+              'tools:keep="@drawable/ic_flowly_previous,@drawable/ic_flowly_pause,@drawable/ic_flowly_play,@drawable/ic_flowly_next,@drawable/ic_flowly_favorite,@drawable/ic_flowly_favorite_border" />\\n',
               encoding="utf-8",
           )
           PY
