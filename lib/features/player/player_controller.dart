@@ -256,6 +256,7 @@ class PlayerController extends ChangeNotifier {
   final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
   final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
   final Map<String, int> _playCounts = <String, int>{};
+  List<PlayerTrack> _globalPopularTracks = <PlayerTrack>[];
   final List<PlayerTrack> _recommendationCandidates = <PlayerTrack>[];
   List<PlayerTrack> _recommendations = <PlayerTrack>[];
   List<PlayerTrack> _playQueue = <PlayerTrack>[];
@@ -284,6 +285,8 @@ class PlayerController extends ChangeNotifier {
 
   PlayerController._() {
     _audioPlayer.playerStateStream.listen((state) {
+      final playbackStarted = state.playing && !_isPlaying;
+      if (playbackStarted) _recordGlobalPlay(_currentTrack);
       if (state.playing) _isResolvingTrack = false;
       _isPlaying = state.playing;
       if (state.processingState == ProcessingState.completed) {
@@ -336,6 +339,9 @@ class PlayerController extends ChangeNotifier {
 
   /// Tracks ranked by plays recorded by this FlowLy installation.
   List<PlayerTrack> get popularTracks {
+    if (FlowLyApiService.instance.isConfigured) {
+      return List<PlayerTrack>.unmodifiable(_globalPopularTracks);
+    }
     final known = <String, PlayerTrack>{};
     for (final track in [...catalog, ..._recentlyPlayed,
       ...(playlistById(favoritesPlaylistId)?.tracks ?? const <PlayerTrack>[])]) {
@@ -610,6 +616,60 @@ class PlayerController extends ChangeNotifier {
     return first.title == second.title && first.artist == second.artist;
   }
 
+  void _recordGlobalPlay(PlayerTrack track) {
+    final deezerId = track.deezerId;
+    if (deezerId == null || !FlowLyApiService.instance.isConfigured) return;
+    unawaited(() async {
+      try {
+        await FlowLyApiService.instance.recordPlay(deezerId);
+        await _loadGlobalPopularTracks();
+      } catch (_) {
+        // Local playback must never depend on analytics availability.
+      }
+    }());
+  }
+
+  Future<void> _loadGlobalPopularTracks() async {
+    if (!FlowLyApiService.instance.isConfigured) return;
+    try {
+      final rows = await FlowLyApiService.instance.fetchPopularTracks(
+        limit: 8,
+        days: 30,
+      );
+      _globalPopularTracks = rows.map((item) {
+        final artist = item['artist'] is Map
+            ? item['artist'] as Map
+            : const <String, dynamic>{};
+        final album = item['album'] is Map
+            ? item['album'] as Map
+            : const <String, dynamic>{};
+        final id = item['id'];
+        final duration = item['duration'];
+        final title = (item['title'] ?? '').toString();
+        final artistName = (artist['name'] ?? '').toString();
+        if (id is! num || title.isEmpty || artistName.isEmpty) return null;
+        return PlayerTrack(
+          title: title,
+          artist: artistName,
+          album: (album['title'] ?? '').toString(),
+          color: const Color(0xFF343943),
+          icon: Icons.music_note_rounded,
+          duration: Duration(seconds: duration is num ? duration.toInt() : 0),
+          imageUrl: (album['cover_xl'] ?? album['cover_big'])?.toString(),
+          previewUrl: (item['preview'] ?? '').toString().isEmpty
+              ? null
+              : (item['preview'] ?? '').toString(),
+          deezerId: id.toInt(),
+          deezerLink: item['link']?.toString(),
+          artistImageUrl: (artist['picture_xl'] ?? artist['picture_big'])?.toString(),
+        );
+      }).whereType<PlayerTrack>().toList(growable: false);
+      notifyListeners();
+    } catch (_) {
+      // Preserve an empty state rather than showing Deezer's global chart.
+    }
+  }
+
   Future<void> initialize() async {
     if (_initialized) return;
     _initialized = true;
@@ -706,6 +766,7 @@ class PlayerController extends ChangeNotifier {
     // Catalog discovery is deliberately non-blocking: the local library and
     // favorites are ready before the UI starts, even with no network.
     unawaited(_loadCatalog());
+    unawaited(_loadGlobalPopularTracks());
   }
 
   Future<void> _loadCatalog() async {
