@@ -112,7 +112,7 @@ class _VerticalTrackLabelState extends State<VerticalTrackLabel>
                       child: Opacity(
                         opacity: (1 - t).clamp(0.0, 1.0).toDouble(),
                         child: Transform.translate(
-                          offset: Offset(0, -widget.height * t),
+                          offset: Offset(0, -widget.height * .28 * t),
                           child: _text(_previousText!),
                         ),
                       ),
@@ -121,7 +121,7 @@ class _VerticalTrackLabelState extends State<VerticalTrackLabel>
                     child: Opacity(
                       opacity: t.clamp(0.0, 1.0).toDouble(),
                       child: Transform.translate(
-                        offset: Offset(0, widget.height * (1 - t)),
+                        offset: Offset(0, widget.height * .28 * (1 - t)),
                         child: _text(_shownText),
                       ),
                     ),
