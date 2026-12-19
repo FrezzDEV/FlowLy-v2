@@ -834,10 +834,25 @@ class PlayerController extends ChangeNotifier {
         throw StateError('Загрузка отменена.');
       }
       await partialFile.rename(destination.path);
-      await addTrackToPlaylist(
-        downloadsPlaylistId,
-        track.copyWith(localAudioPath: destination.path),
+      final downloadsIndex = _playlists.indexWhere(
+        (playlist) => playlist.id == downloadsPlaylistId,
       );
+      if (downloadsIndex >= 0) {
+        final downloads = _playlists[downloadsIndex];
+        final tracks = [...downloads.tracks];
+        final existingIndex = tracks.indexWhere((item) => _sameTrack(item, track));
+        final downloaded = track.copyWith(localAudioPath: destination.path);
+        if (existingIndex >= 0) {
+          tracks[existingIndex] = downloaded;
+        } else {
+          tracks.add(downloaded);
+        }
+        final updated = [..._playlists];
+        updated[downloadsIndex] = downloads.copyWith(tracks: tracks);
+        _playlists = updated;
+        notifyListeners();
+        await _persistPlaylists();
+      }
       return destination.path;
     } catch (_) {
       if (partialFile != null) {
