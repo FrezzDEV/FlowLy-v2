@@ -463,6 +463,22 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     final scheme = Theme.of(context).colorScheme;
     final ink = scheme.onSurface;
     final duration = _durationSeconds;
+    const titleStyle = TextStyle(
+      color: Colors.white,
+      fontSize: 24,
+      fontWeight: FontWeight.w700,
+    );
+    final titlePainter = TextPainter(
+      text: TextSpan(text: _track.title, style: titleStyle),
+      textDirection: Directionality.of(context),
+      maxLines: 2,
+    )..layout(
+        maxWidth: math.max(
+          80,
+          MediaQuery.sizeOf(context).width - 24 * 2 - 8 - 48,
+        ),
+      );
+    final titleLines = titlePainter.computeLineMetrics().length.clamp(1, 2);
 
     return SingleChildScrollView(
       physics: const ClampingScrollPhysics(),
@@ -478,7 +494,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                     VerticalTrackLabel(
                       text: _track.title,
                       trackKey: _track.id,
-                      height: 58,
+                      height: titleLines == 1 ? 30 : 58,
                       duration: _reduceMotion
                           ? Duration.zero
                           : const Duration(milliseconds: 230),
@@ -489,7 +505,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                         fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    SizedBox(height: titleLines == 1 ? 1 : 6),
                     VerticalTrackLabel(
                       text: _track.artist,
                       trackKey: _track.id,
@@ -579,31 +595,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
             ),
           ),
           const SizedBox(height: 28),
-          const SizedBox(height: 16),
-          Center(
-            child: Semantics(
-              button: true,
-              label: 'Открыть текст песни',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onOpenLyrics,
-                onVerticalDragUpdate: (details) => widget.onLyricsDragUpdate(details.primaryDelta ?? 0),
-                onVerticalDragEnd: (details) => widget.onLyricsDragEnd(details.primaryVelocity ?? 0),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: .08), borderRadius: BorderRadius.circular(24)),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: 17),
-                      SizedBox(width: 5),
-                      Text('ТЕКСТ', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
@@ -659,6 +650,34 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                     : () => unawaited(_onDownloadTap()),
               ),
             ],
+          ),
+          const SizedBox(height: 12),
+          Center(
+            child: Semantics(
+              button: true,
+              label: 'Открыть текст песни',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onOpenLyrics,
+                onVerticalDragUpdate: (details) => widget.onLyricsDragUpdate(details.primaryDelta ?? 0),
+                onVerticalDragEnd: (details) => widget.onLyricsDragEnd(details.primaryVelocity ?? 0),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: .08),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: 17),
+                      SizedBox(width: 5),
+                      Text('ТЕКСТ', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
         ],
       ),
