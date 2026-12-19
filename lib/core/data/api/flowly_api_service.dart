@@ -45,10 +45,10 @@ class FlowLyApiService {
       '/track/$deezerId/stream',
       refresh ? {'refresh': 'true'} : null,
     ))
-        .timeout(const Duration(seconds: 20));
+        .timeout(const Duration(seconds: 70));
     if (response.statusCode != 200) {
       throw FlowLyApiException(
-        'FlowLy API HTTP ${response.statusCode}: ${response.body}',
+        'FlowLy API HTTP ${response.statusCode}',
       );
     }
     final data = jsonDecode(response.body);
