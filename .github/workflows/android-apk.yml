@@ -231,8 +231,11 @@ jobs:
           import io.flutter.plugin.common.MethodChannel
           import java.util.concurrent.Executors
 
+          object FlowLyExtractorExecutor {
+              val executor = Executors.newFixedThreadPool(2)
+          }
+
           class MainActivity : AudioServiceActivity() {
-              private val extractorExecutor = Executors.newSingleThreadExecutor()
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
@@ -247,23 +250,83 @@ jobs:
                               result.error("INVALID_VIDEO_ID", "videoId is required", null)
                               return@setMethodCallHandler
                           }
-                          extractorExecutor.execute {
+                          FlowLyExtractorExecutor.executor.execute {
                               try {
                                   val stream = FlowLyNewPipe.resolveAudioStream(videoId)
                                   runOnUiThread { result.success(stream) }
-                              } catch (error: Exception) {
-                                  runOnUiThread { result.error("NEWPIPE_EXTRACTION_FAILED", error.message ?: "Audio extraction failed", null) }
+                              } catch (error: Throwable) {
+                                  runOnUiThread { result.error("NEWPIPE_EXTRACTION_FAILED", error.message ?: error.javaClass.name, null) }
                               }
                           }
                       }
               }
 
-              override fun onDestroy() {
-                  extractorExecutor.shutdown()
-                  super.onDestroy()
-              }
           }
           EOF
+      - name: Configure persistent release signing
+        id: release-signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+
+          names = ("KEYSTORE_BASE64", "KEY_ALIAS", "KEY_PASSWORD", "KEYSTORE_PASSWORD")
+          values = [os.environ.get(name, "") for name in names]
+          if not all(values):
+              print("Persistent signing secrets are missing; artifact will be debug-signed and no GitHub Release will be published.")
+              Path(os.environ["GITHUB_OUTPUT"]).write_text("enabled=false\\n")
+              raise SystemExit(0)
+
+          app_dir = Path("android/app")
+          (app_dir / "release.jks").write_bytes(base64.b64decode(values[0], validate=True))
+          (app_dir / "key.properties").write_text(
+              "storeFile=release.jks\\n"
+              f"keyAlias={values[1]}\\nkeyPassword={values[2]}\\nstorePassword={values[3]}\\n"
+          )
+          gradle = next((p for p in (app_dir / "build.gradle.kts", app_dir / "build.gradle") if p.exists()), None)
+          if gradle is None:
+              raise SystemExit("Android app Gradle file was not generated")
+          source = gradle.read_text()
+          if gradle.suffix == ".kts":
+              source = "import java.util.Properties\\nimport java.io.FileInputStream\\n" + source
+              source = source.replace("android {", "val keystoreProperties = Properties()\\nkeystoreProperties.load(FileInputStream(rootProject.file(\\\"app/key.properties\\\")))\\n\\nandroid {", 1)
+              signing = """
+              signingConfigs {
+                  create("release") {
+                      keyAlias = keystoreProperties["keyAlias"] as String
+                      keyPassword = keystoreProperties["keyPassword"] as String
+                      storeFile = file(keystoreProperties["storeFile"] as String)
+                      storePassword = keystoreProperties["storePassword"] as String
+                  }
+              }
+              """
+              source = source.replace("    buildTypes {", signing + "\\n    buildTypes {", 1)
+              source = source.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
+          else:
+              source = "import java.util.Properties\\nimport java.io.FileInputStream\\n" + source
+              source = source.replace("android {", "def keystoreProperties = new Properties()\\nkeystoreProperties.load(new FileInputStream(rootProject.file('app/key.properties')))\\n\\nandroid {", 1)
+              signing = """
+              signingConfigs {
+                  release {
+                      keyAlias keystoreProperties["keyAlias"]
+                      keyPassword keystoreProperties["keyPassword"]
+                      storeFile file(keystoreProperties["storeFile"])
+                      storePassword keystoreProperties["storePassword"]
+                  }
+              }
+              """
+              source = source.replace("    buildTypes {", signing + "\\n    buildTypes {", 1)
+              source = source.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
+          if 'signingConfigs.getByName("release")' not in source and "signingConfig signingConfigs.release" not in source:
+              raise SystemExit("Could not attach the release signing configuration")
+          gradle.write_text(source)
+          Path(os.environ["GITHUB_OUTPUT"]).write_text("enabled=true\\n")
+          PY
       - name: Allow Deezer network requests
         run: |
           sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' android/app/src/main/AndroidManifest.xml
@@ -286,7 +349,7 @@ jobs:
           retention-days: 14
       - name: Publish APK to GitHub Releases
         continue-on-error: true
-        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        if: ${{ secrets.KEYSTORE_BASE64 != '' && secrets.KEY_ALIAS != '' && secrets.KEY_PASSWORD != '' && secrets.KEYSTORE_PASSWORD != '' && ((github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/feature/'))) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')) }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.ref == 'refs/heads/main' && 'latest' || 'preview' }}
