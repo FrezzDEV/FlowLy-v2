@@ -171,6 +171,7 @@ jobs:
           import org.schabi.newpipe.extractor.downloader.Response
           import org.schabi.newpipe.extractor.stream.StreamInfo
           import org.schabi.newpipe.extractor.stream.DeliveryMethod
+          import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
           import java.net.HttpURLConnection
           import java.net.URL
 
@@ -192,6 +193,10 @@ jobs:
                       connection.outputStream.use { it.write(body) }
                   }
                   val code = connection.responseCode
+                  if (code == 429) {
+                      connection.disconnect()
+                      throw ReCaptchaException("YouTube requested a reCAPTCHA challenge", request.url())
+                  }
                   val stream = if (code >= 400) connection.errorStream else connection.inputStream
                   val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                   val headers = mutableMapOf<String, List<String>>()
