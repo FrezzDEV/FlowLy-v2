@@ -79,6 +79,10 @@ class _VerticalTrackLabelState extends State<VerticalTrackLabel>
     }
   }
 
+  // Keep the transition tied to the visible text edge, not the viewport height.
+  // A small fixed offset avoids the large jump on two-line titles.
+  static const double _edgeOffset = 4;
+
   Widget _text(String value) => Text(
         value,
         maxLines: widget.maxLines,
@@ -112,7 +116,7 @@ class _VerticalTrackLabelState extends State<VerticalTrackLabel>
                       child: Opacity(
                         opacity: (1 - t).clamp(0.0, 1.0).toDouble(),
                         child: Transform.translate(
-                          offset: Offset(0, -widget.height * .28 * t),
+                          offset: Offset(0, -_edgeOffset * t),
                           child: _text(_previousText!),
                         ),
                       ),
@@ -121,7 +125,7 @@ class _VerticalTrackLabelState extends State<VerticalTrackLabel>
                     child: Opacity(
                       opacity: t.clamp(0.0, 1.0).toDouble(),
                       child: Transform.translate(
-                        offset: Offset(0, widget.height * .28 * (1 - t)),
+                        offset: Offset(0, _edgeOffset * (1 - t)),
                         child: _text(_shownText),
                       ),
                     ),
