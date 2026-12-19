@@ -78,8 +78,6 @@ class MusicPlaylist {
 }
 
 class PlayerController extends ChangeNotifier {
-  PlayerController._();
-
   static final PlayerController instance = PlayerController._();
 
   static const String favoritesPlaylistId = 'system_favorites';
