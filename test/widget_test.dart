@@ -109,6 +109,14 @@ void main() {
       duration: Duration(minutes: 3),
       deezerId: 101,
     );
+    const duplicateWithoutProviderId = PlayerTrack(
+      title: 'Cadillac',
+      artist: 'Morgenshtern',
+      album: 'Legendary',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+    );
     const sameArtist = PlayerTrack(
       title: 'El Problema',
       artist: 'Morgenshtern',
@@ -141,7 +149,13 @@ void main() {
     final results = MusicRecommendationEngine.recommend(
       history: const [seed],
       favorites: const [],
-      candidates: const [unrelated, similarArtist, sameArtist, seed],
+      candidates: const [
+        unrelated,
+        similarArtist,
+        duplicateWithoutProviderId,
+        sameArtist,
+        seed,
+      ],
       limit: 10,
     );
 
@@ -149,6 +163,7 @@ void main() {
     expect(results.first.deezerId, 102);
     expect(results.map((track) => track.deezerId), contains(103));
     expect(results.map((track) => track.deezerId), isNot(contains(101)));
+    expect(results.map((track) => track.title), isNot(contains('Cadillac')));
     expect(results.map((track) => track.deezerId), isNot(contains(104)));
   });
 
