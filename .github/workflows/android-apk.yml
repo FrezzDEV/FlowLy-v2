@@ -152,8 +152,19 @@ jobs:
                   if depth != 0:
                       raise SystemExit("Could not locate release build type block")
                   rule_line = '        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")' if app_gradle.suffix == ".kts" else "        proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'"
-                  text = text[:close_brace - 1] + rule_line + nl + text[close_brace - 1:]
+                  if app_gradle.suffix == ".kts":
+                      release_settings = "        isMinifyEnabled = false" + nl + "        isShrinkResources = false"
+                  else:
+                      release_settings = "        minifyEnabled false" + nl + "        shrinkResources false"
+                  text = text[:close_brace - 1] + rule_line + nl + release_settings + nl + text[close_brace - 1:]
                   app_gradle.write_text(text)
+          # Avoid R8 failures from optional Java SE APIs used by the extractor's Rhino converter.
+          text = app_gradle.read_text()
+          if app_gradle.suffix == ".kts":
+              text = text.replace("isMinifyEnabled = true", "isMinifyEnabled = false")
+          else:
+              text = text.replace("minifyEnabled true", "minifyEnabled false")
+          app_gradle.write_text(text)
               else:
                   raise SystemExit("Could not find release build type for ProGuard rules")
           PY
