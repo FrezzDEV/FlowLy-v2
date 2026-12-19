@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/physics.dart';
 
@@ -256,6 +257,34 @@ class DraggableViewState extends State<DraggableView>
               ),
               child: Stack(
                 children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Opacity(
+                        opacity: expandedOpacity * .30,
+                        child: ImageFiltered(
+                          imageFilter: ui.ImageFilter.blur(sigmaX: 54, sigmaY: 54),
+                          child: SizedBox.expand(
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              child: SizedBox(
+                                width: size.height,
+                                height: size.height,
+                                child: AlbumCover(track: track, size: size.height),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (expandedOpacity > 0)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ColoredBox(
+                          color: Colors.black.withValues(alpha: .34 * expandedOpacity),
+                        ),
+                      ),
+                    ),
                   if (lyricsT > 0)
                     Positioned.fill(
                       child: IgnorePointer(
