@@ -168,6 +168,12 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
       }
     });
+    _audioPlayer.playbackEventStream.listen(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        unawaited(_refreshStreamAfterError(error));
+      },
+    );
   }
   List<MusicPlaylist> _playlists = [
     MusicPlaylist(id: favoritesPlaylistId, name: 'Избранное', isSystem: true),
@@ -951,6 +957,46 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  Future<void> _refreshStreamAfterError(Object cause) async {
+    if (_refreshingStream ||
+        !_isFullTrackSource ||
+        _currentTrack.deezerId == null) {
+      return;
+    }
+    final downloaded = playlistById(downloadsPlaylistId)?.tracks
+        .where((item) => _sameTrack(item, _currentTrack))
+        .cast<PlayerTrack?>()
+        .firstWhere((item) => item != null, orElse: () => null);
+    if (downloaded?.localAudioPath != null ||
+        _currentTrack.localAudioPath != null) {
+      return;
+    }
+
+    _refreshingStream = true;
+    final request = ++_audioRequest;
+    final resumeAt = _audioPlayer.position;
+    try {
+      final videoId = await FlowLyApiService.instance
+          .resolveYouTubeVideoId(_currentTrack.deezerId!);
+      if (request != _audioRequest) return;
+      final url = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
+      if (request != _audioRequest) return;
+      await _audioPlayer.setUrl(url, initialPosition: resumeAt);
+      if (request != _audioRequest) return;
+      _streamResolvedAt = DateTime.now();
+      _hasAudioSource = true;
+      _playbackError = null;
+      await _audioPlayer.play();
+    } catch (error) {
+      if (request != _audioRequest) return;
+      _playbackError = 'Не удалось обновить аудиопоток: $error';
+      _isPlaying = false;
+      notifyListeners();
+    } finally {
+      _refreshingStream = false;
+    }
+  }
+
   Future<void> pausePlayback() async {
     if (!_isPlaying) return;
     try {
@@ -966,6 +1012,14 @@ class PlayerController extends ChangeNotifier {
     try {
       if (_isPlaying) {
         await _audioPlayer.pause();
+        return;
+      }
+      if (_hasAudioSource &&
+          _isFullTrackSource &&
+          _currentTrack.localAudioPath == null &&
+          _streamResolvedAt != null &&
+          DateTime.now().difference(_streamResolvedAt!) > const Duration(hours: 5)) {
+        await _startPreview(_currentTrack);
         return;
       }
       if (_hasAudioSource) {
