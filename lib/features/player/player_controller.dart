@@ -823,7 +823,12 @@ class PlayerController extends ChangeNotifier {
         DateTime.now().difference(cached.cachedAt) >
             const Duration(minutes: 4)) {
       if (cached != null) {
-        unawaited(File(cached.path).delete().catchError((_) => File(cached.path)));
+        unawaited(() async {
+          try {
+            final file = File(cached.path);
+            if (await file.exists()) await file.delete();
+          } catch (_) {}
+        }());
       }
       return null;
     }
