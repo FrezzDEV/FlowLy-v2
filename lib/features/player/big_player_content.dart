@@ -66,6 +66,8 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   DlState _dl = DlState.idle;
   bool _reduceMotion = false;
   TrackLyrics? _lyrics;
+  final ScrollController _lyricsScrollController = ScrollController();
+  int _lastActiveLyricIndex = -1;
 
   PlayerController get _player => widget.player;
   double get _durationSeconds =>
@@ -197,6 +199,8 @@ class _BigPlayerContentState extends State<BigPlayerContent>
       }
       _track = next;
       _lyrics = null;
+      _lastActiveLyricIndex = -1;
+      if (_lyricsScrollController.hasClients) _lyricsScrollController.jumpTo(0);
       unawaited(_loadLyrics());
       _t = (_player.progress * _durationSeconds)
           .clamp(0.0, _durationSeconds).toDouble();
@@ -483,7 +487,21 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                       valueListenable: _shownPosition,
                       builder: (context, seconds, _) {
                         final active = lyrics.synced.lastIndexWhere((line) => line.time.inMilliseconds <= seconds * 1000);
+                        if (active >= 0 && active != _lastActiveLyricIndex) {
+                          _lastActiveLyricIndex = active;
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!mounted || !_lyricsScrollController.hasClients) return;
+                            final target = (active * 64.0)
+                                .clamp(0.0, _lyricsScrollController.position.maxScrollExtent);
+                            _lyricsScrollController.animateTo(
+                              target,
+                              duration: const Duration(milliseconds: 220),
+                              curve: Curves.easeOut,
+                            );
+                          });
+                        }
                         return ListView.builder(
+                          controller: _lyricsScrollController,
                           padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
                           itemCount: lyrics.synced.length,
                           itemBuilder: (context, index) => GestureDetector(
@@ -531,6 +549,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     _player.setExternalPlaybackClock(false);
     _ticker.dispose();
     _busy.clear();
+    _lyricsScrollController.dispose();
     _shownPosition.dispose();
     _pop.dispose();
     _ring.dispose();
