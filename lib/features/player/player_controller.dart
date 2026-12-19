@@ -164,7 +164,7 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
     });
     _audioPlayer.positionStream.listen((position) {
-      final duration = _audioPlayer.duration ?? currentPlaybackDuration;
+      final duration = currentPlaybackDuration;
       if (duration.inMilliseconds > 0) {
         _progress = (position.inMilliseconds / duration.inMilliseconds)
             .clamp(0.0, 1.0).toDouble();
