@@ -83,6 +83,7 @@ class _SearchScreenState extends State<SearchScreen> {
           _hasMore = results.length == _pageSize;
           _loading = false;
         });
+        WidgetsBinding.instance.addPostFrameCallback((_) => _onResultsScroll());
       } catch (_) {
         if (!mounted || requestId != _request) return;
         setState(() {
@@ -124,6 +125,7 @@ class _SearchScreenState extends State<SearchScreen> {
         _hasMore = page.length == _pageSize;
         _loadingMore = false;
       });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onResultsScroll());
     } catch (_) {
       if (!mounted || requestId != _request) return;
       setState(() => _loadingMore = false);
