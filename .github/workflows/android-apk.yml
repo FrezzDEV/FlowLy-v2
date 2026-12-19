@@ -62,6 +62,7 @@ jobs:
           manifest.write_text(content)
           PY
           mkdir -p android/app/src/main/res/drawable android/app/src/main/res/raw
+          # Material notification action icons: favorite (filled) and favorite_border (outline).
           cat > android/app/src/main/res/drawable/favorite.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="24dp" android:height="24dp"
