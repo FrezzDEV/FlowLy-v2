@@ -139,6 +139,16 @@ class PlaylistDetailScreen extends StatelessWidget {
                                     errorBuilder: (_, __, ___) =>
                                         const SizedBox.shrink(),
                                   ),
+                                )
+                              else if (playlist.tracks.isNotEmpty &&
+                                  playlist.tracks.first.imageUrl != null)
+                                Positioned.fill(
+                                  child: Image.network(
+                                    playlist.tracks.first.imageUrl!,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) =>
+                                        const SizedBox.shrink(),
+                                  ),
                                 ),
                               const Positioned.fill(
                                 child: DecoratedBox(
@@ -353,10 +363,19 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 horizontal: 8,
                                 vertical: 3,
                               ),
-                              leading: const FlowLyArtworkSkeleton(
-                                size: 52,
-                                radius: 11,
-                              ),
+                              leading: track.imageUrl == null
+                                  ? const FlowLyArtworkSkeleton(size: 52, radius: 11)
+                                  : ClipRRect(
+                                      borderRadius: BorderRadius.circular(11),
+                                      child: Image.network(
+                                        track.imageUrl!,
+                                        width: 52,
+                                        height: 52,
+                                        fit: BoxFit.cover,
+                                        errorBuilder: (_, __, ___) =>
+                                            const FlowLyArtworkSkeleton(size: 52, radius: 11),
+                                      ),
+                                    ),
                               title: Text(
                                 track.title,
                                 maxLines: 1,
