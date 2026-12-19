@@ -45,8 +45,8 @@ class FlowLyAudioHandler extends BaseAudioHandler {
           name: 'favorite',
           label: favorite ? 'Убрать из избранного' : 'В избранное',
           androidIcon: favorite
-              ? 'drawable/ic_favorite_filled'
-              : 'drawable/ic_favorite_outline',
+              ? 'drawable/favorite'
+              : 'drawable/favorite_border',
         ),
       ],
       androidCompactActionIndices: const <int>[0, 1, 2],
