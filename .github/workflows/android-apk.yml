@@ -291,22 +291,22 @@ jobs:
           values = [os.environ.get(name, "") for name in names]
           if not all(values):
               print("Persistent signing secrets are missing; artifact will be debug-signed and no GitHub Release will be published.")
-              Path(os.environ["GITHUB_OUTPUT"]).write_text("enabled=false\\n")
+              Path(os.environ["GITHUB_OUTPUT"]).write_text("enabled=false\n")
               raise SystemExit(0)
 
           app_dir = Path("android/app")
           (app_dir / "release.jks").write_bytes(base64.b64decode(values[0], validate=True))
           (app_dir / "key.properties").write_text(
-              "storeFile=release.jks\\n"
-              f"keyAlias={values[1]}\\nkeyPassword={values[2]}\\nstorePassword={values[3]}\\n"
+              "storeFile=release.jks\n"
+              f"keyAlias={values[1]}\nkeyPassword={values[2]}\nstorePassword={values[3]}\n"
           )
           gradle = next((p for p in (app_dir / "build.gradle.kts", app_dir / "build.gradle") if p.exists()), None)
           if gradle is None:
               raise SystemExit("Android app Gradle file was not generated")
           source = gradle.read_text()
           if gradle.suffix == ".kts":
-              source = "import java.util.Properties\\nimport java.io.FileInputStream\\n" + source
-              source = source.replace("android {", "val keystoreProperties = Properties()\\nkeystoreProperties.load(FileInputStream(rootProject.file(\\\"app/key.properties\\\")))\\n\\nandroid {", 1)
+              source = "import java.util.Properties\nimport java.io.FileInputStream\n" + source
+              source = source.replace("android {", "val keystoreProperties = Properties()\nkeystoreProperties.load(FileInputStream(rootProject.file(\"app/key.properties\")))\n\nandroid {", 1)
               signing = """
               signingConfigs {
                   create("release") {
@@ -317,11 +317,11 @@ jobs:
                   }
               }
               """
-              source = source.replace("    buildTypes {", signing + "\\n    buildTypes {", 1)
+              source = source.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
               source = source.replace('signingConfig = signingConfigs.getByName("debug")', 'signingConfig = signingConfigs.getByName("release")')
           else:
-              source = "import java.util.Properties\\nimport java.io.FileInputStream\\n" + source
-              source = source.replace("android {", "def keystoreProperties = new Properties()\\nkeystoreProperties.load(new FileInputStream(rootProject.file('app/key.properties')))\\n\\nandroid {", 1)
+              source = "import java.util.Properties\nimport java.io.FileInputStream\n" + source
+              source = source.replace("android {", "def keystoreProperties = new Properties()\nkeystoreProperties.load(new FileInputStream(rootProject.file('app/key.properties')))\n\nandroid {", 1)
               signing = """
               signingConfigs {
                   release {
@@ -332,12 +332,12 @@ jobs:
                   }
               }
               """
-              source = source.replace("    buildTypes {", signing + "\\n    buildTypes {", 1)
+              source = source.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
               source = source.replace("signingConfig signingConfigs.debug", "signingConfig signingConfigs.release")
           if 'signingConfigs.getByName("release")' not in source and "signingConfig signingConfigs.release" not in source:
               raise SystemExit("Could not attach the release signing configuration")
           gradle.write_text(source)
-          Path(os.environ["GITHUB_OUTPUT"]).write_text("enabled=true\\n")
+          Path(os.environ["GITHUB_OUTPUT"]).write_text("enabled=true\n")
           PY
       - name: Allow Deezer network requests
         run: |
