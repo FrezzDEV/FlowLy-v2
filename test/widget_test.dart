@@ -34,28 +34,68 @@ void main() {
   setUpAll(() {
     PlayerController.catalog = [
       const PlayerTrack(
-        title: 'Test Track One',
-        artist: 'Test Artist',
-        album: 'Test Album',
-        color: Color(0xFF343943),
+        title: 'Midnight Flow',
+        artist: 'Unknown Artist',
+        album: 'Midnight Flow — Single',
+        color: Color(0xFF51416D),
         icon: Icons.music_note_rounded,
-        duration: Duration(minutes: 3),
+        duration: Duration(minutes: 3, seconds: 45),
       ),
       const PlayerTrack(
-        title: 'Test Track Two',
-        artist: 'Test Artist',
-        album: 'Test Album',
-        color: Color(0xFF343943),
-        icon: Icons.music_note_rounded,
-        duration: Duration(minutes: 3),
+        title: 'Afterlife',
+        artist: 'Ed Sheeran',
+        album: 'Afterlife — Single',
+        color: Color(0xFF1C6788),
+        icon: Icons.water_rounded,
+        duration: Duration(minutes: 3, seconds: 45),
       ),
       const PlayerTrack(
-        title: 'Test Track Three',
-        artist: 'Another Artist',
-        album: 'Another Album',
-        color: Color(0xFF343943),
-        icon: Icons.music_note_rounded,
-        duration: Duration(minutes: 3),
+        title: 'Someone You Loved',
+        artist: 'Lewis Capaldi',
+        album: 'Divinely Uninspired to a Hellish Extent',
+        color: Color(0xFFB52F17),
+        icon: Icons.person_rounded,
+        duration: Duration(minutes: 3, seconds: 2),
+      ),
+      const PlayerTrack(
+        title: 'Night Drive',
+        artist: 'Kavinsky',
+        album: 'OutRun',
+        color: Color(0xFF112A45),
+        icon: Icons.directions_car_rounded,
+        duration: Duration(minutes: 4, seconds: 12),
+      ),
+      const PlayerTrack(
+        title: 'The Night We Met',
+        artist: 'Lord Huron',
+        album: 'Strange Trails',
+        color: Color(0xFF393943),
+        icon: Icons.nightlight_round,
+        duration: Duration(minutes: 3, seconds: 28),
+      ),
+      const PlayerTrack(
+        title: 'Chill Bill',
+        artist: 'Rob Stone',
+        album: 'Chill Bill — Single',
+        color: Color(0xFF4C171D),
+        icon: Icons.person_rounded,
+        duration: Duration(minutes: 3, seconds: 17),
+      ),
+      const PlayerTrack(
+        title: 'As It Was',
+        artist: 'Harry Styles',
+        album: 'Harry’s House',
+        color: Color(0xFF332947),
+        icon: Icons.door_front_door_rounded,
+        duration: Duration(minutes: 2, seconds: 47),
+      ),
+      const PlayerTrack(
+        title: 'Sweater Weather',
+        artist: 'The Neighbourhood',
+        album: 'I Love You.',
+        color: Color(0xFF34423A),
+        icon: Icons.forest_rounded,
+        duration: Duration(minutes: 4),
       ),
     ];
   });
@@ -81,7 +121,7 @@ void main() {
     ));
     await pumpUi(tester);
     expect(find.text('Популярные жанры'), findsNothing);
-    expect(find.text('Найди музыку'), findsOneWidget);
+    expect(find.text('Введи название трека или исполнителя'), findsOneWidget);
   });
   testWidgets('settings tab replaces the profile tab', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
@@ -134,20 +174,17 @@ void main() {
         const Color(0xFFF5F5F5));
   });
 
-  testWidgets('playback timer advances and pause freezes it', (tester) async {
+  testWidgets('playback does not advance without an audio preview', (tester) async {
     final player = PlayerController.instance;
-    if (player.isPlaying) player.togglePlay();
-    player.seek(0);
+    final track = PlayerController.catalog.first;
+    await player.playTrack(track);
 
-    player.togglePlay();
-    await tester.pump(const Duration(seconds: 2));
-    final advancedPosition = player.position;
-    expect(advancedPosition.inSeconds, greaterThan(0));
+    expect(player.isPlaying, isFalse);
+    expect(player.progress, 0);
+    expect(player.playbackError, contains('preview'));
 
-    player.togglePlay();
-    final pausedPosition = player.position;
     await tester.pump(const Duration(seconds: 2));
-    expect(player.position, pausedPosition);
+    expect(player.progress, 0);
     expect(player.isPlaying, isFalse);
   });
 
