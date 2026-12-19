@@ -177,7 +177,12 @@ class MusicRecommendationEngine {
               .25 * weight;
         }
       }
-      if (score > 0) scored.add((track: candidate, score: score));
+      // Duration is only a tie-breaker; it must not recommend unrelated
+      // songs by itself. Require a meaningful artist, album, title, or
+      // candidate-source similarity signal.
+      if (score >= .35) {
+        scored.add((track: candidate, score: score));
+      }
     }
 
     // Re-rank for artist diversity without discarding strong seed affinity.
