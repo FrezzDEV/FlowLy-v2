@@ -171,6 +171,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     tracksByArtist[artist]!.first.color,
                     artist,
                     '${tracksByArtist[artist]!.length} треков',
+                    networkImageUrl: tracksByArtist[artist]!.first.imageUrl,
                     onTapAt: (position) => _openCollection(
                       context,
                       artist,
@@ -190,6 +191,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     tracksByAlbum[album]!.first.color,
                     album,
                     '${tracksByAlbum[album]!.length} треков · ${tracksByAlbum[album]!.first.artist}',
+                    networkImageUrl: tracksByAlbum[album]!.first.imageUrl,
                     onTapAt: (position) => _openCollection(
                       context,
                       album,
@@ -280,6 +282,7 @@ class _LibraryRow extends StatelessWidget {
     this.onTap,
     this.onTapAt,
     this.imagePath,
+    this.networkImageUrl,
     this.useSkeletonWhenNoImage = false,
   }) : assert(onTap != null || onTapAt != null);
 
@@ -290,6 +293,7 @@ class _LibraryRow extends StatelessWidget {
   final VoidCallback? onTap;
   final ValueChanged<Offset>? onTapAt;
   final String? imagePath;
+  final String? networkImageUrl;
   final bool useSkeletonWhenNoImage;
 
   @override
@@ -317,7 +321,18 @@ class _LibraryRow extends StatelessWidget {
             color: color,
             borderRadius: BorderRadius.circular(14),
           ),
-          child: imagePath == null
+          child: networkImageUrl != null && networkImageUrl!.isNotEmpty
+              ? ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Image.network(
+                    networkImageUrl!,
+                    width: 52,
+                    height: 52,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Icon(icon, size: 27, color: Colors.white),
+                  ),
+                )
+              : imagePath == null
               ? (useSkeletonWhenNoImage
                   ? const FlowLyArtworkSkeleton(size: 52, radius: 14)
                   : Icon(icon, size: 27, color: Colors.white))
