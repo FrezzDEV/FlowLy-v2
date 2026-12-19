@@ -28,7 +28,7 @@ void main() {
     test('ranks related artists and excludes tracks already heard', () {
       final heard = track('First song', 'Artist A');
       final related = track('Another song', 'Artist A', affinity: .8);
-      final unrelated = track('Different song', 'Artist Z', affinity: .2);
+      final unrelated = track('Different song', 'Artist Z');
 
       final result = MusicRecommendationEngine.recommend(
         history: [heard],
