@@ -715,6 +715,7 @@ class PlayerController extends ChangeNotifier {
       return;
     }
     _audioRequest++;
+    unawaited(_audioPlayer.pause());
     _currentTrack = track;
     _currentTrackTags = const <LastFmTag>[];
     _lastFmSimilarTracks = const <LastFmTrack>[];
