@@ -15,7 +15,8 @@ Future<void> main() async {
       androidNotificationChannelDescription: 'Управление воспроизведением музыки',
       // Keep media controls visible on Android 10, including while paused.
       androidNotificationOngoing: true,
-      androidStopForegroundOnPause: true,
+      // Keep media foreground service alive during track-to-track stream resolution.
+      androidStopForegroundOnPause: false,
     ),
   );
   await FlowLyAccent.initialize();
