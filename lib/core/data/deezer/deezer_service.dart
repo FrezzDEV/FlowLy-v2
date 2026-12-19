@@ -118,7 +118,7 @@ class DeezerService {
     final body = await _fetchBody(
       '/search',
       '/search',
-      {'q': cleanQuery, 'limit': '$limit'},
+      {'q': cleanQuery, 'limit': '$limit', 'index': '$offset'},
     );
     return _parseTrackList(body);
   }
