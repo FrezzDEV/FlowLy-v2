@@ -982,8 +982,9 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    final resolvedUrl = url;
     try {
-      await _applyAudioSource(request, () => _audioPlayer.setUrl(url));
+      await _applyAudioSource(request, () => _audioPlayer.setUrl(resolvedUrl));
       if (request != _audioRequest) return;
       _isFullTrackSource = fullTrack;
       _hasAudioSource = true;
