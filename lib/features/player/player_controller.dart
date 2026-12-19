@@ -528,6 +528,7 @@ class PlayerController extends ChangeNotifier {
     } catch (_) {
       // Keep the local library available when both API and provider are offline.
     }
+    searchHistoryRevision.value++;
     notifyListeners();
   }
 
