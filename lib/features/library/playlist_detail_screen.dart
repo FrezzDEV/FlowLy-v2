@@ -391,7 +391,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(11),
                                     child: track.localArtworkPath != null
-                                        ? Image.file(File(track.localArtworkPath!), width: 52, height: 52, fit: BoxFit.cover,
+                                        ? Image.file(File(track.localArtworkPath!), width: 36, height: 36, fit: BoxFit.cover,
                                             errorBuilder: (_, __, ___) => _playlistTrackNetworkArtwork(track))
                                         : _playlistTrackNetworkArtwork(track),
                                   ),
@@ -482,8 +482,8 @@ class PlaylistDetailScreen extends StatelessWidget {
                                       SizedBox(width: 16, child: Text('${index + 1}', style: const TextStyle(color: Colors.white54))),
                                       const SizedBox(width: 4),
                                       track.localArtworkPath != null
-                                          ? Image.file(File(track.localArtworkPath!), width: 40, height: 40, fit: BoxFit.cover)
-                                          : const FlowLyArtworkSkeleton(size: 52, radius: 11),
+                                          ? Image.file(File(track.localArtworkPath!), width: 36, height: 36, fit: BoxFit.cover)
+                                          : const FlowLyArtworkSkeleton(size: 36, radius: 8),
                                     ]),
                                     title: Text(
                                       track.title,
