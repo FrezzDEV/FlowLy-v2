@@ -148,7 +148,9 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     _lastScrolledLine = active;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      final target = (active * _lineExtent) -
+      final contentTop = MediaQuery.paddingOf(context).top + 100;
+      final target = contentTop +
+          (active * _lineExtent) -
           (_scroll.position.viewportDimension * .35);
       final offset = target
           .clamp(0.0, _scroll.position.maxScrollExtent)
