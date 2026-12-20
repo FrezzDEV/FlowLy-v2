@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../auth/auth_screen.dart';
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -20,39 +22,52 @@ class SettingsScreen extends StatelessWidget {
         body: ListView(
           key: const ValueKey('settings-list'),
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-          children: const [
-            _SettingsSectionTitle('Приложение'),
-            SizedBox(height: 8),
+          children: [
+            const _SettingsSectionTitle('Аккаунт'),
+            const SizedBox(height: 8),
             _SettingsRow(
+              icon: Icons.account_circle_outlined,
+              title: 'Аккаунт FlowLy',
+              subtitle: 'Регистрация, вход и восстановление пароля',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const AuthScreen(),
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            const _SettingsSectionTitle('Приложение'),
+            const SizedBox(height: 8),
+            const _SettingsRow(
               icon: Icons.palette_outlined,
               title: 'Внешний вид',
               subtitle: 'Настройки оформления FlowLy',
             ),
-            _SettingsRow(
+            const _SettingsRow(
               icon: Icons.language_rounded,
               title: 'Язык',
               subtitle: 'Русский',
             ),
-            SizedBox(height: 24),
-            _SettingsSectionTitle('Воспроизведение'),
-            SizedBox(height: 8),
-            _SettingsRow(
+            const SizedBox(height: 24),
+            const _SettingsSectionTitle('Воспроизведение'),
+            const SizedBox(height: 8),
+            const _SettingsRow(
               icon: Icons.high_quality_outlined,
               title: 'Качество звука',
               subtitle: 'Настройка станет доступна после подключения аудиосервиса',
             ),
-            SizedBox(height: 24),
-            _SettingsSectionTitle('Уведомления'),
-            SizedBox(height: 8),
-            _SettingsRow(
+            const SizedBox(height: 24),
+            const _SettingsSectionTitle('Уведомления'),
+            const SizedBox(height: 8),
+            const _SettingsRow(
               icon: Icons.notifications_none_rounded,
               title: 'Уведомления',
               subtitle: 'Настройка появится после подключения сервера',
             ),
-            SizedBox(height: 24),
-            _SettingsSectionTitle('Информация'),
-            SizedBox(height: 8),
-            _SettingsRow(
+            const SizedBox(height: 24),
+            const _SettingsSectionTitle('Информация'),
+            const SizedBox(height: 8),
+            const _SettingsRow(
               icon: Icons.info_outline_rounded,
               title: 'О приложении',
               subtitle: 'FlowLy · 0.1.0',
@@ -82,14 +97,23 @@ class _SettingsRow extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.subtitle,
+    this.onTap,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => ListTile(
+        onTap: onTap,
+        trailing: onTap == null
+            ? null
+            : const Icon(
+                Icons.chevron_right_rounded,
+                color: Color(0xFF8E8E8E),
+              ),
         contentPadding: EdgeInsets.zero,
         leading: Container(
           width: 42,
@@ -111,4 +135,3 @@ class _SettingsRow extends StatelessWidget {
         ),
       );
 }
-

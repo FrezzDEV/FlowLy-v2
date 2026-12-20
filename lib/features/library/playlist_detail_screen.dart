@@ -60,7 +60,9 @@ class PlaylistDetailScreen extends StatelessWidget {
               (track) => downloadsPlaylist.tracks.any(
                 (downloaded) =>
                     downloaded.title == track.title &&
-                    downloaded.artist == track.artist,
+                    downloaded.artist == track.artist &&
+                    downloaded.localAudioPath != null &&
+                    File(downloaded.localAudioPath!).existsSync(),
               ),
             );
         final bannerColor = isFavorites
@@ -271,25 +273,19 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            FilledButton.icon(
-                              onPressed: playlist.tracks.isEmpty ||
-                                      isDownloads ||
-                                      allTracksDownloaded
-                                  ? null
-                                  : () async {
-                                      await controller.addTracksToPlaylist(
-                                        PlayerController.downloadsPlaylistId,
-                                        playlist.tracks,
-                                      );
-                                      // No toast: the button state and downloads list
-                                      // already reflect the result.
-                                    },
+                            if (!isDownloads)
+                              FilledButton.icon(
+                                onPressed: playlist.tracks.isEmpty || allTracksDownloaded
+                                    ? null
+                                    : () async {
+                                        final failures = await controller.downloadTracks(playlist.tracks);
+                                        if (!context.mounted || failures.isEmpty) return;
+                                        ScaffoldMessenger.of(context).showSnackBar(
+                                          SnackBar(content: Text('Не удалось скачать: ${failures.length} трек(ов).')),
+                                        );
+                                      },
                               icon: const Icon(Icons.download_rounded, size: 18),
-                              label: Text(
-                                isDownloads || allTracksDownloaded
-                                    ? 'Скачано'
-                                    : 'Скачать все',
-                              ),
+                              label: const Text('Скачать все'),
                               style: FilledButton.styleFrom(
                                 backgroundColor: FlowLyAccent.color,
                                 foregroundColor:
@@ -307,7 +303,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                           const Padding(
                             padding: EdgeInsets.only(top: 8),
                             child: Text(
-                              'Все треки будут добавлены в список «Скачанные».',
+                              'Треки будут загружены для прослушивания офлайн.',
                               style: TextStyle(
                                 color: Colors.white54,
                                 fontSize: 12,
@@ -384,19 +380,24 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 horizontal: 8,
                                 vertical: 3,
                               ),
-                              leading: track.imageUrl == null
-                                  ? const FlowLyArtworkSkeleton(size: 52, radius: 11)
-                                  : ClipRRect(
-                                      borderRadius: BorderRadius.circular(11),
-                                      child: Image.network(
-                                        track.imageUrl!,
-                                        width: 52,
-                                        height: 52,
-                                        fit: BoxFit.cover,
-                                        errorBuilder: (_, __, ___) =>
-                                            const FlowLyArtworkSkeleton(size: 52, radius: 11),
-                                      ),
-                                    ),
+                              leading: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 16,
+                                    child: Text('${index + 1}', textAlign: TextAlign.center,
+                                      style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(11),
+                                    child: track.localArtworkPath != null
+                                        ? Image.file(File(track.localArtworkPath!), width: 36, height: 36, fit: BoxFit.cover,
+                                            errorBuilder: (_, __, ___) => _playlistTrackNetworkArtwork(track))
+                                        : _playlistTrackNetworkArtwork(track),
+                                  ),
+                                ],
+                              ),
                               title: Text(
                                 track.title,
                                 maxLines: 1,
@@ -419,14 +420,10 @@ class PlaylistDetailScreen extends StatelessWidget {
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (!playlist.isSystem)
-                                    const Padding(
-                                      padding: EdgeInsets.only(right: 4),
-                                      child: Icon(
-                                        Icons.drag_handle_rounded,
-                                        color: Colors.white38,
-                                      ),
-                                    ),
+                                  const Padding(
+                                    padding: EdgeInsets.only(right: 4),
+                                    child: Icon(Icons.drag_handle_rounded, color: Colors.white38),
+                                  ),
                                   IconButton(
                                     tooltip: isCurrent && controller.isPlaying
                                         ? 'Пауза'
@@ -456,13 +453,6 @@ class PlaylistDetailScreen extends StatelessWidget {
                             ),
                           );
 
-                          if (playlist.isSystem) {
-                            return KeyedSubtree(
-                              key: ValueKey('row:$itemId'),
-                              child: row,
-                            );
-                          }
-
                           return DragTarget<int>(
                             key: ValueKey('target:$itemId'),
                             onWillAcceptWithDetails: (details) =>
@@ -489,10 +479,13 @@ class PlaylistDetailScreen extends StatelessWidget {
                                       horizontal: 8,
                                       vertical: 3,
                                     ),
-                                    leading: const FlowLyArtworkSkeleton(
-                                      size: 52,
-                                      radius: 11,
-                                    ),
+                                    leading: Row(mainAxisSize: MainAxisSize.min, children: [
+                                      SizedBox(width: 16, child: Text('${index + 1}', style: const TextStyle(color: Colors.white54))),
+                                      const SizedBox(width: 4),
+                                      track.localArtworkPath != null
+                                          ? Image.file(File(track.localArtworkPath!), width: 36, height: 36, fit: BoxFit.cover)
+                                          : const FlowLyArtworkSkeleton(size: 36, radius: 8),
+                                    ]),
                                     title: Text(
                                       track.title,
                                       maxLines: 1,
@@ -537,6 +530,13 @@ class PlaylistDetailScreen extends StatelessWidget {
   }
 }
 
+Widget _playlistTrackNetworkArtwork(PlayerTrack track) {
+  if (track.imageUrl == null || track.imageUrl!.isEmpty) {
+    return const FlowLyArtworkSkeleton(size: 36, radius: 8);
+  }
+  return Image.network(track.imageUrl!, width: 36, height: 36, fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => const FlowLyArtworkSkeleton(size: 36, radius: 8));
+}
 
 Widget _playlistArtworkFallback({
   required bool isFavorites,

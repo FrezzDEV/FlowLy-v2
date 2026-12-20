@@ -192,7 +192,6 @@ class _AppShellState extends State<AppShell> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const SizedBox(height: 56),
                 NavigationBar(
                   height: 54,
                   labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
@@ -207,14 +206,14 @@ class _AppShellState extends State<AppShell> {
                   },
                   backgroundColor: const Color(0xFF101114),
                   indicatorColor: Colors.transparent,
-                  destinations: const [
+                  destinations: [
                     NavigationDestination(
-                      icon: Icon(Icons.home_rounded, size: 24, color: Colors.white),
+                      icon: Icon(Icons.home_rounded, size: 24, color: _selected == 0 ? Colors.white : const Color(0xFF8E8E8E)),
                       selectedIcon: Icon(Icons.home_rounded, size: 26, color: Colors.white),
                       label: 'Главная',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.search_rounded, size: 24, color: Colors.white),
+                      icon: Icon(Icons.search_rounded, size: 24, color: _selected == 1 ? Colors.white : const Color(0xFF8E8E8E)),
                       selectedIcon: Icon(Icons.search_rounded, size: 26, color: Colors.white),
                       label: 'Поиск',
                     ),
@@ -229,7 +228,7 @@ class _AppShellState extends State<AppShell> {
                       icon: Icon(
                         Icons.settings_outlined,
                         size: 24,
-                        color: Colors.white,
+                        color: _selected == 3 ? Colors.white : const Color(0xFF8E8E8E),
                       ),
                       selectedIcon: Icon(
                         Icons.settings_rounded,

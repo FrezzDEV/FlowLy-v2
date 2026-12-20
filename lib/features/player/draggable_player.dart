@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/physics.dart';
 
@@ -135,12 +136,12 @@ class DraggableViewState extends State<DraggableView>
   Future<void> openLyrics() async {
     if (!mounted || _progress.value < .5) return;
     _lyricsProgress.stop();
-    await _lyricsProgress.animateTo(1, duration: const Duration(milliseconds: 560), curve: Curves.easeOutCubic);
+    await _lyricsProgress.animateTo(1, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
   }
   Future<void> closeLyrics() async {
     if (!mounted) return;
     _lyricsProgress.stop();
-    await _lyricsProgress.animateTo(0, duration: const Duration(milliseconds: 480), curve: Curves.easeOutCubic);
+    await _lyricsProgress.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
   }
   void _updateLyricsDrag(double delta) {
     if (!mounted) return;
@@ -208,6 +209,7 @@ class DraggableViewState extends State<DraggableView>
         animation: Listenable.merge([_progress, _lyricsProgress, _player]),
       builder: (context, _) {
         final track = _player.currentTrack;
+        if (track.title.isEmpty) return const SizedBox.shrink();
         final size = MediaQuery.sizeOf(context);
         final safeTop = MediaQuery.paddingOf(context).top;
         final safeBottom = MediaQuery.paddingOf(context).bottom;
@@ -225,10 +227,10 @@ class DraggableViewState extends State<DraggableView>
             lerpDouble(_navBarHeight + safeBottom, 0, t)!;
         final radius = lerpDouble(_miniRadius, 0, t)!;
 
-        final playerBackground = Color.lerp(
-          Color.alphaBlend(track.color.withValues(alpha: .35), const Color(0xFF191919)),
-          const Color(0xFF1A0D2E), lyricsT,
-        )!;
+        final playerBackground = Color.alphaBlend(
+          track.color.withValues(alpha: .35),
+          const Color(0xFF191919),
+        );
         final miniOpacity = 1 - _remap(t, 0, 0.3);
         final expandedOpacity = _remap(t, 0.5, 1);
 
@@ -255,6 +257,34 @@ class DraggableViewState extends State<DraggableView>
               ),
               child: Stack(
                 children: [
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: Opacity(
+                        opacity: expandedOpacity * .30,
+                        child: ImageFiltered(
+                          imageFilter: ui.ImageFilter.blur(sigmaX: 54, sigmaY: 54),
+                          child: SizedBox.expand(
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              child: SizedBox(
+                                width: size.height,
+                                height: size.height,
+                                child: AlbumCover(track: track, size: size.height),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (expandedOpacity > 0)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ColoredBox(
+                          color: Colors.black.withValues(alpha: .34 * expandedOpacity),
+                        ),
+                      ),
+                    ),
                   if (lyricsT > 0)
                     Positioned.fill(
                       child: IgnorePointer(

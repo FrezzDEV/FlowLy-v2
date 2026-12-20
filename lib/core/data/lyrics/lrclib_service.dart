@@ -19,6 +19,9 @@ class LrclibService {
   LrclibService._();
   static final instance = LrclibService._();
 
+  final Map<String, TrackLyrics?> _cache = <String, TrackLyrics?>{};
+  final Map<String, Future<TrackLyrics?>> _inFlight = <String, Future<TrackLyrics?>>{};
+
   TrackLyrics? _parseLyrics(String? plain, String? lrc) {
     final lines = <LyricsLine>[];
     if (lrc != null) {
@@ -43,7 +46,53 @@ class LrclibService {
     return result.hasLyrics ? result : null;
   }
 
+  String _cacheKey({
+    int? deezerId,
+    required String title,
+    required String artist,
+    required String album,
+    required Duration duration,
+  }) => deezerId != null
+      ? 'deezer:$deezerId'
+      : '${title.trim().toLowerCase()}|${artist.trim().toLowerCase()}|${album.trim().toLowerCase()}|${duration.inSeconds}';
+
   Future<TrackLyrics?> fetch({
+    int? deezerId,
+    required String title,
+    required String artist,
+    required String album,
+    required Duration duration,
+  }) async {
+    final key = _cacheKey(
+      deezerId: deezerId,
+      title: title,
+      artist: artist,
+      album: album,
+      duration: duration,
+    );
+    if (_cache.containsKey(key)) return _cache[key];
+    final pending = _inFlight[key];
+    if (pending != null) return pending;
+
+    final request = _fetchUncached(
+      deezerId: deezerId,
+      title: title,
+      artist: artist,
+      album: album,
+      duration: duration,
+    );
+    _inFlight[key] = request;
+    try {
+      final result = await request;
+      _cache[key] = result;
+      if (_cache.length > 160) _cache.remove(_cache.keys.first);
+      return result;
+    } finally {
+      _inFlight.remove(key);
+    }
+  }
+
+  Future<TrackLyrics?> _fetchUncached({
     int? deezerId,
     required String title,
     required String artist,
