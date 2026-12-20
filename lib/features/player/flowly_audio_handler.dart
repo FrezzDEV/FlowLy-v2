@@ -15,7 +15,7 @@ Future<void> initFlowLyAudioService() async {
       androidNotificationChannelDescription:
           'Управление текущим треком из шторки уведомлений',
       androidNotificationOngoing: true,
-      androidStopForegroundOnPause: true,
+      androidStopForegroundOnPause: false,
       androidShowNotificationBadge: false,
       androidNotificationIcon: 'drawable/ic_stat_flowly',
     ),
