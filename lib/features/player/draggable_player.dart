@@ -37,6 +37,7 @@ class DraggableViewState extends State<DraggableView>
   late PlayerTrack _coverTrack;
   PlayerTrack? _incomingTrack;
   bool _coverForward = true;
+  bool _lyricsOpen = false;
 
   bool get isOpen => _progress.value > 0.5;
 
@@ -131,6 +132,9 @@ class DraggableViewState extends State<DraggableView>
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
+    // While the lyrics sheet is presented, vertical gestures belong to it.
+    // In particular, do not let a downward swipe collapse the big player.
+    if (_lyricsOpen && (details.primaryDelta ?? 0) > 0) return;
     final range = MediaQuery.sizeOf(context).height - _miniHeight;
     if (range <= 0) return;
     _progress.stop();
@@ -141,6 +145,7 @@ class DraggableViewState extends State<DraggableView>
   }
 
   Future<void> _onDragEnd(DragEndDetails details) async {
+    if (_lyricsOpen) return;
     final velocity = details.primaryVelocity ?? 0;
     final target = velocity.abs() > 600
         ? (velocity < 0 ? 1.0 : 0.0)
@@ -359,6 +364,9 @@ class DraggableViewState extends State<DraggableView>
                             child: BigPlayerContent(
                               player: _player,
                               active: t > 0.5,
+                              onLyricsVisibilityChanged: (open) {
+                                if (mounted) setState(() => _lyricsOpen = open);
+                              },
                             ),
                           ),
                         ),
