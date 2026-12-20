@@ -237,7 +237,7 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Синхронизация профиля FlowLy начнётся после входа.',
+              'Войдите, чтобы использовать аккаунт FlowLy.',
               style: TextStyle(color: Color(0xFFB8BBC2)),
             ),
             const SizedBox(height: 28),
