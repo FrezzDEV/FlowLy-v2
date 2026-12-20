@@ -1,8 +1,11 @@
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
+import 'package:flutter/physics.dart';
 
 import 'package:flutter/material.dart';
 import 'animated_music_player.dart' show AlbumCover;
 import 'big_player_content.dart';
+import 'lyrics_overlay.dart';
 import 'vertical_track_label.dart';
 import 'player_controller.dart';
 import '../library/playlist_sheets.dart';
@@ -32,7 +35,9 @@ class DraggableViewState extends State<DraggableView>
   static const double _navBarHeight = 54; // высота NavigationBar в app.dart
 
   late final AnimationController _progress;
+  late final AnimationController _lyricsProgress;
   late final AnimationController _coverReveal;
+  bool _lyricsGestureActive = false;
   final PlayerController _player = PlayerController.instance;
   late PlayerTrack _coverTrack;
   PlayerTrack? _incomingTrack;
@@ -45,6 +50,7 @@ class DraggableViewState extends State<DraggableView>
     super.initState();
     _coverTrack = _player.currentTrack;
     _progress = AnimationController(vsync: this, value: 0);
+    _lyricsProgress = AnimationController(vsync: this, duration: const Duration(milliseconds: 560));
     _coverReveal = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
@@ -107,6 +113,7 @@ class DraggableViewState extends State<DraggableView>
       ..removeStatusListener(_onCoverRevealStatus)
       ..dispose();
     _progress.dispose();
+    _lyricsProgress.dispose();
     super.dispose();
   }
 
@@ -122,34 +129,57 @@ class DraggableViewState extends State<DraggableView>
 
   Future<void> close() async {
     if (!mounted) return;
-    await _progress.animateTo(
-      0,
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
-    );
+    await _progress.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
     widget.onOpenStateChanged?.call(false);
   }
-
+  Future<void> openLyrics() async {
+    if (!mounted || _progress.value < .5) return;
+    _lyricsProgress.stop();
+    await _lyricsProgress.animateTo(1, duration: const Duration(milliseconds: 560), curve: Curves.easeOutCubic);
+  }
+  Future<void> closeLyrics() async {
+    if (!mounted) return;
+    _lyricsProgress.stop();
+    await _lyricsProgress.animateTo(0, duration: const Duration(milliseconds: 480), curve: Curves.easeOutCubic);
+  }
+  void _updateLyricsDrag(double delta) {
+    if (!mounted) return;
+    _lyricsGestureActive = true;
+    _lyricsProgress.stop();
+    final range = MediaQuery.sizeOf(context).height * .78;
+    if (range > 0) _lyricsProgress.value = (_lyricsProgress.value - delta / range).clamp(0.0, 1.0).toDouble();
+  }
+  Future<void> _endLyricsDrag(double velocity) async {
+    if (!mounted) return;
+    final target = velocity.abs() > 420 ? (velocity < 0 ? 1.0 : 0.0) : (_lyricsProgress.value > .35 ? 1.0 : 0.0);
+    _lyricsGestureActive = false;
+    _lyricsProgress.stop();
+    final range = MediaQuery.sizeOf(context).height * .78;
+    await _lyricsProgress.animateWith(SpringSimulation(
+      const SpringDescription(mass: 1, stiffness: 270, damping: 29),
+      _lyricsProgress.value, target,
+      range <= 0 ? 0.0 : (velocity / range).clamp(-8.0, 8.0).toDouble(),
+    ));
+  }
   void _onDragUpdate(DragUpdateDetails details) {
+    final delta = details.primaryDelta ?? 0;
+    if (_lyricsProgress.value > 0 || (_progress.value > .5 && delta < 0)) {
+      _updateLyricsDrag(delta);
+      return;
+    }
     final range = MediaQuery.sizeOf(context).height - _miniHeight;
     if (range <= 0) return;
     _progress.stop();
-    _progress.value =
-        (_progress.value - (details.primaryDelta ?? 0) / range)
-            .clamp(0.0, 1.0)
-            .toDouble();
+    _progress.value = (_progress.value - delta / range).clamp(0.0, 1.0).toDouble();
   }
-
   Future<void> _onDragEnd(DragEndDetails details) async {
-    final velocity = details.primaryVelocity ?? 0;
-    final target = velocity.abs() > 600
-        ? (velocity < 0 ? 1.0 : 0.0)
-        : (_progress.value > 0.5 ? 1.0 : 0.0);
-    if (target == 1) {
-      await open();
-    } else {
-      await close();
+    if (_lyricsGestureActive) {
+      await _endLyricsDrag(details.primaryVelocity ?? 0);
+      return;
     }
+    final velocity = details.primaryVelocity ?? 0;
+    final target = velocity.abs() > 600 ? (velocity < 0 ? 1.0 : 0.0) : (_progress.value > .5 ? 1.0 : 0.0);
+    if (target == 1) { await open(); } else { await close(); }
   }
 
   double _remap(double value, double start, double end) =>
@@ -175,27 +205,30 @@ class DraggableViewState extends State<DraggableView>
         decorationColor: Colors.transparent,
       ),
       child: AnimatedBuilder(
-        animation: Listenable.merge([_progress, _player]),
+        animation: Listenable.merge([_progress, _lyricsProgress, _player]),
       builder: (context, _) {
         final track = _player.currentTrack;
         final size = MediaQuery.sizeOf(context);
         final safeTop = MediaQuery.paddingOf(context).top;
         final safeBottom = MediaQuery.paddingOf(context).bottom;
         final t = _progress.value;
-
-        final artSize = lerpDouble(40, size.width * 0.72, t)!;
-        final artTop = lerpDouble(8, safeTop + 90, t)!;
-        final artLeft = lerpDouble(8, (size.width - artSize) / 2, t)!;
+        final lyricsT = _lyricsProgress.value;
+        final expandedArtSize = lerpDouble(40, size.width * 0.72, t)!;
+        final expandedArtTop = lerpDouble(8, safeTop + 90, t)!;
+        final expandedArtLeft = lerpDouble(8, (size.width - expandedArtSize) / 2, t)!;
+        final artSize = lerpDouble(expandedArtSize, 48, lyricsT)!;
+        final artTop = lerpDouble(expandedArtTop, safeTop + 12, lyricsT)!;
+        final artLeft = lerpDouble(expandedArtLeft, 20, lyricsT)!;
         final cardWidth = size.width - lerpDouble(_miniMargin * 2, 0, t)!;
         final cardHeight = lerpDouble(_miniHeight, size.height, t)!;
         final bottomMargin =
             lerpDouble(_navBarHeight + safeBottom, 0, t)!;
         final radius = lerpDouble(_miniRadius, 0, t)!;
 
-        final playerBackground = Color.alphaBlend(
-          track.color.withValues(alpha: .35),
-          const Color(0xFF191919),
-        );
+        final playerBackground = Color.lerp(
+          Color.alphaBlend(track.color.withValues(alpha: .35), const Color(0xFF191919)),
+          const Color(0xFF1A0D2E), lyricsT,
+        )!;
         final miniOpacity = 1 - _remap(t, 0, 0.3);
         final expandedOpacity = _remap(t, 0.5, 1);
 
@@ -222,6 +255,16 @@ class DraggableViewState extends State<DraggableView>
               ),
               child: Stack(
                 children: [
+                  if (lyricsT > 0)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        ignoring: lyricsT < .45,
+                        child: LyricsImmersiveLayer(
+                          player: _player, progress: lyricsT, onClose: closeLyrics,
+                          onDragUpdate: _updateLyricsDrag, onDragEnd: _endLyricsDrag,
+                        ),
+                      ),
+                    ),
                   Positioned(
                     top: artTop,
                     left: artLeft,
@@ -229,7 +272,9 @@ class DraggableViewState extends State<DraggableView>
                     height: artSize,
                     child: ClipRRect(
                       clipBehavior: Clip.antiAliasWithSaveLayer,
-                      borderRadius: BorderRadius.circular(artSize * .08),
+                      borderRadius: BorderRadius.circular(
+                        lerpDouble(lerpDouble(3.2, 28, t)!, 10, lyricsT)!,
+                      ),
                       child: AnimatedBuilder(
                         animation: _coverReveal,
                         builder: (context, _) {
@@ -356,9 +401,17 @@ class DraggableViewState extends State<DraggableView>
                               24,
                               16,
                             ),
-                            child: BigPlayerContent(
-                              player: _player,
-                              active: t > 0.5,
+                            child: Opacity(
+                              opacity: 1 - lyricsT,
+                              child: IgnorePointer(
+                                ignoring: lyricsT > .25,
+                                child: BigPlayerContent(
+                                  player: _player, active: t > .5,
+                                  onOpenLyrics: openLyrics,
+                                  onLyricsDragUpdate: _updateLyricsDrag,
+                                  onLyricsDragEnd: _endLyricsDrag,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -372,7 +425,7 @@ class DraggableViewState extends State<DraggableView>
                       child: IgnorePointer(
                         ignoring: t < 0.5,
                         child: Opacity(
-                          opacity: expandedOpacity,
+                          opacity: expandedOpacity * (1 - lyricsT),
                           child: _ActionButton(
                             icon: Icons.keyboard_arrow_down_rounded,
                             size: 48,
@@ -389,7 +442,7 @@ class DraggableViewState extends State<DraggableView>
                       child: IgnorePointer(
                         ignoring: t < 0.5,
                         child: Opacity(
-                          opacity: expandedOpacity,
+                          opacity: expandedOpacity * (1 - lyricsT),
                           child: const Center(
                             child: Text(
                               'Сейчас играет',
@@ -412,14 +465,45 @@ class DraggableViewState extends State<DraggableView>
                         ignoring: t < 0.5,
                         child: Opacity(
                           opacity: expandedOpacity,
-                          child: _ActionButton(
-                            icon: Icons.more_horiz_rounded,
-                            size: 48,
-                            onTap: () => showSaveTrackToPlaylistSheet(
-                              context,
-                              track,
+                          child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            if (lyricsT > .5) { closeLyrics(); }
+                            else { showSaveTrackToPlaylistSheet(context, track); }
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            width: 48, height: 48,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: .16 * lyricsT),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Opacity(
+                                  opacity: 1 - lyricsT,
+                                  child: Transform.rotate(
+                                    angle: math.pi / 2,
+                                    child: const Icon(
+                                      Icons.more_horiz_rounded,
+                                      color: Colors.white,
+                                      size: 23,
+                                    ),
+                                  ),
+                                ),
+                                Opacity(
+                                  opacity: lyricsT,
+                                  child: const Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: Colors.white,
+                                    size: 27,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
+                        ),
                         ),
                       ),
                     ),

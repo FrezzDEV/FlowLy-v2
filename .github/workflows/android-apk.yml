@@ -24,6 +24,10 @@ jobs:
         run: flutter --version
       - name: Generate Android platform scaffold
         run: flutter create --platforms=android --project-name flowly --org com.frezzdev .
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Configure Android media playback
         run: |
           sed -i 's/android:label="flowly"/android:label="FlowLy"/' android/app/src/main/AndroidManifest.xml
@@ -349,9 +353,23 @@ jobs:
       - name: Run tests
         run: flutter test
       - name: Build release APK
+        shell: bash
         run: |
-          flutter build apk --release --build-number "$GITHUB_RUN_NUMBER" --dart-define=FLOWLY_API_BASE_URL="https://flowly-api-ibmc.onrender.com"
-          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/FlowLy.apk
+          # Maven Central can temporarily rate-limit GitHub-hosted runners (HTTP 429).
+          # Retry the complete Gradle build with backoff; Gradle's cache is persisted above.
+          for attempt in 1 2 3 4; do
+            if flutter build apk --release --build-number "$GITHUB_RUN_NUMBER" --dart-define=FLOWLY_API_BASE_URL="https://flowly-api-ibmc.onrender.com"; then
+              mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/FlowLy.apk
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "Release APK build failed after $attempt attempts."
+              exit 1
+            fi
+            delay=$((attempt * 30))
+            echo "Gradle build failed (possibly a transient repository rate limit). Retrying in ${delay}s..."
+            sleep "$delay"
+          done
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:

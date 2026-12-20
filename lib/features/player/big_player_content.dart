@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../core/data/lyrics/lrclib_service.dart';
 import 'player_controller.dart';
 import 'vertical_track_label.dart';
 
@@ -32,10 +31,16 @@ class BigPlayerContent extends StatefulWidget {
     super.key,
     required this.player,
     required this.active,
+    required this.onOpenLyrics,
+    required this.onLyricsDragUpdate,
+    required this.onLyricsDragEnd,
   });
 
   final PlayerController player;
   final bool active;
+  final VoidCallback onOpenLyrics;
+  final ValueChanged<double> onLyricsDragUpdate;
+  final ValueChanged<double> onLyricsDragEnd;
 
   @override
   State<BigPlayerContent> createState() => _BigPlayerContentState();
@@ -65,9 +70,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   final Map<String, DateTime> _busyStartedAt = <String, DateTime>{};
   DlState _dl = DlState.idle;
   bool _reduceMotion = false;
-  TrackLyrics? _lyrics;
-  final ScrollController _lyricsScrollController = ScrollController();
-  int _lastActiveLyricIndex = -1;
 
   PlayerController get _player => widget.player;
   double get _durationSeconds =>
@@ -84,7 +86,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   void initState() {
     super.initState();
     _track = _trackFor(_player.currentTrack);
-    unawaited(_loadLyrics());
     _t = _player.progress * _durationSeconds;
     _shown = _t;
     _shownPosition.value = _shown;
@@ -198,10 +199,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
         _del.value = 0;
       }
       _track = next;
-      _lyrics = null;
-      _lastActiveLyricIndex = -1;
-      if (_lyricsScrollController.hasClients) _lyricsScrollController.jumpTo(0);
-      unawaited(_loadLyrics());
       _t = (_player.progress * _durationSeconds)
           .clamp(0.0, _durationSeconds).toDouble();
       _shown = _t;
@@ -220,12 +217,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   }
 
   bool _isFavorite(Track track) =>
-      _player
-          .playlistById(PlayerController.favoritesPlaylistId)
-          ?.tracks
-          .any((item) =>
-              item.title == track.title && item.artist == track.artist) ??
-      false;
+      _player.isTrackFavorite(track.playerTrack);
 
   void _refreshLike() {
     final liked = _isFavorite(_track);
@@ -439,98 +431,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     );
   }
 
-  Future<void> _loadLyrics() async {
-    final track = _track;
-    final requestId = track.id;
-    try {
-      final result = await LrclibService.instance.fetch(
-        deezerId: track.playerTrack.deezerId,
-        title: track.title,
-        artist: track.artist,
-        album: track.playerTrack.album,
-        duration: track.playerTrack.duration,
-      );
-      if (!mounted || _track.id != requestId) return;
-      setState(() => _lyrics = result);
-    } catch (_) {
-      if (!mounted || _track.id != requestId) return;
-      setState(() => _lyrics = null);
-    }
-  }
-
-  void _showLyrics() {
-    final lyrics = _lyrics;
-    if (lyrics == null || !lyrics.hasLyrics) return;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF17191E),
-      builder: (sheetContext) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.of(sheetContext).size.height * .72,
-          child: Column(
-            children: [
-              const SizedBox(height: 14),
-              Container(width: 38, height: 4,
-                decoration: BoxDecoration(color: Colors.white24, borderRadius: BorderRadius.circular(4))),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  const Text('ТЕКСТ', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 4),
-                  Text('${_track.title} — ${_track.artist}', style: const TextStyle(color: Colors.white60, fontSize: 13)),
-                ]),
-              ),
-              Expanded(
-                child: lyrics.synced.isNotEmpty
-                  ? ValueListenableBuilder<double>(
-                      valueListenable: _shownPosition,
-                      builder: (context, seconds, _) {
-                        final active = lyrics.synced.lastIndexWhere((line) => line.time.inMilliseconds <= seconds * 1000);
-                        if (active >= 0 && active != _lastActiveLyricIndex) {
-                          _lastActiveLyricIndex = active;
-                          WidgetsBinding.instance.addPostFrameCallback((_) {
-                            if (!mounted || !_lyricsScrollController.hasClients) return;
-                            final target = (active * 64.0)
-                                .clamp(0.0, _lyricsScrollController.position.maxScrollExtent);
-                            _lyricsScrollController.animateTo(
-                              target,
-                              duration: const Duration(milliseconds: 220),
-                              curve: Curves.easeOut,
-                            );
-                          });
-                        }
-                        return ListView.builder(
-                          controller: _lyricsScrollController,
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-                          itemCount: lyrics.synced.length,
-                          itemBuilder: (context, index) => GestureDetector(
-                            onTap: () => _seek(lyrics.synced[index].time.inMilliseconds / (_durationSeconds * 1000)),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 9),
-                              child: Text(lyrics.synced[index].text,
-                                style: TextStyle(
-                                  color: index == active ? Colors.white : Colors.white54,
-                                  fontSize: index == active ? 21 : 18,
-                                  fontWeight: index == active ? FontWeight.w700 : FontWeight.w500,
-                                )),
-                            ),
-                          ),
-                        );
-                      },
-                    )
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-                      child: Text(lyrics.plain ?? '', style: const TextStyle(color: Colors.white, fontSize: 18, height: 1.7)),
-                    ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   void _seek(double value) {
     _t = (value * _durationSeconds).clamp(0.0, _durationSeconds).toDouble();
     _shown = _t;
@@ -549,7 +449,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     _player.setExternalPlaybackClock(false);
     _ticker.dispose();
     _busy.clear();
-    _lyricsScrollController.dispose();
     _shownPosition.dispose();
     _pop.dispose();
     _ring.dispose();
@@ -683,22 +582,23 @@ class _BigPlayerContentState extends State<BigPlayerContent>
           const SizedBox(height: 16),
           Center(
             child: Semantics(
-              button: _lyrics != null,
-              enabled: _lyrics != null,
-              label: 'Текст песни',
+              button: true,
+              label: 'Открыть текст песни',
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: _lyrics == null ? null : _showLyrics,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: Text(
-                    'ТЕКСТ',
-                    style: TextStyle(
-                      color: _lyrics != null ? Colors.white : Colors.white38,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
-                    ),
+                onTap: widget.onOpenLyrics,
+                onVerticalDragUpdate: (details) => widget.onLyricsDragUpdate(details.primaryDelta ?? 0),
+                onVerticalDragEnd: (details) => widget.onLyricsDragEnd(details.primaryVelocity ?? 0),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: .08), borderRadius: BorderRadius.circular(24)),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: 17),
+                      SizedBox(width: 5),
+                      Text('ТЕКСТ', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
+                    ],
                   ),
                 ),
               ),

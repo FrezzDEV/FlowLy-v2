@@ -135,6 +135,41 @@ class _SearchScreenState extends State<SearchScreen> {
     }
   }
 
+  String? get _bestCompletion {
+    final query = _controller.text.trim().toLowerCase();
+    if (query.length < 3) return null;
+    final candidates = <String>{};
+    for (final track in _results) {
+      for (final candidate in [track.artist, track.title]) {
+        final clean = candidate.trim();
+        final normalized = clean.toLowerCase();
+        if (normalized.startsWith(query) && normalized.length > query.length) {
+          candidates.add(clean);
+        }
+      }
+    }
+    if (candidates.isEmpty) return null;
+    // Prefer an artist completion (e.g. "mor" -> "Morgenshtern").
+    for (final track in _results) {
+      final artist = track.artist.trim();
+      if (artist.toLowerCase().startsWith(query) &&
+          artist.length > query.length) {
+        return artist;
+      }
+    }
+    return candidates.first;
+  }
+
+  void _applyCompletion(String completion) {
+    setState(() {
+      _controller.value = TextEditingValue(
+        text: completion,
+        selection: TextSelection.collapsed(offset: completion.length),
+      );
+    });
+    _search(completion);
+  }
+
   PlayerTrack _toPlayerTrack(DeezerTrackData item) => PlayerTrack(
         title: item.title,
         artist: item.artist,
@@ -235,6 +270,58 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 ),
+                if (_bestCompletion != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Material(
+                      color: const Color(0xFF202329),
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => _applyCompletion(_bestCompletion!),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.auto_awesome_rounded,
+                                size: 18,
+                                color: Colors.white60,
+                              ),
+                              const SizedBox(width: 10),
+                              const Text(
+                                'Возможно, вы ищете:',
+                                style: TextStyle(
+                                  color: Colors.white54,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Expanded(
+                                child: Text(
+                                  _bestCompletion!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const Icon(
+                                Icons.north_west_rounded,
+                                size: 16,
+                                color: Colors.white38,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 if (_controller.text.isEmpty)
                   Expanded(
