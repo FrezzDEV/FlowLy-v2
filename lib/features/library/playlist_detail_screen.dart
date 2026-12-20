@@ -61,7 +61,8 @@ class PlaylistDetailScreen extends StatelessWidget {
                 (downloaded) =>
                     downloaded.title == track.title &&
                     downloaded.artist == track.artist &&
-                    downloaded.localAudioPath != null,
+                    downloaded.localAudioPath != null &&
+                    File(downloaded.localAudioPath!).existsSync(),
               ),
             );
         final bannerColor = isFavorites
