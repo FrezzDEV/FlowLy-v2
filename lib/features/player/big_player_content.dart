@@ -557,7 +557,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                     data: SliderTheme.of(context).copyWith(
                       activeTrackColor: Colors.white,
                       inactiveTrackColor: Colors.white24,
-                      thumbColor: Colors.black,
+                      thumbColor: Colors.white,
                       overlayColor: Colors.transparent,
                       trackHeight: 4,
                     ),
