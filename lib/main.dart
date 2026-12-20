@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:audio_service/audio_service.dart';
 import 'app.dart';
@@ -14,10 +13,16 @@ Future<void> main() async {
       androidNotificationChannelId: 'com.frezzdev.flowly.audio',
       androidNotificationChannelName: 'FlowLy — воспроизведение',
       androidNotificationChannelDescription: 'Управление воспроизведением музыки',
-      androidStopForegroundOnPause: false,
+      // Keep media controls visible on Android 10, including while paused.
+      androidNotificationOngoing: true,
+      // Normal Android lifecycle: keep foreground priority while playing.
+      // PlayerController preserves the active state across track resolution.
+      androidStopForegroundOnPause: true,
     ),
   );
   await FlowLyAccent.initialize();
+  // Restore the local library before the first player widget is built.
+  // Remote catalog discovery is started in the background by initialize().
+  await PlayerController.instance.initialize();
   runApp(const FlowLyApp());
-  unawaited(PlayerController.instance.initialize());
 }

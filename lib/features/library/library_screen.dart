@@ -100,7 +100,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const Color(0xFF7D376F),
                   favorites.name,
                   '${favorites.tracks.length} треков',
-                  useSkeletonWhenNoImage: true,
+                  useSkeletonWhenNoImage: false,
                   onTapAt: (position) => _openPlaylist(
                     context,
                     PlayerController.favoritesPlaylistId,
@@ -112,7 +112,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const Color(0xFF32664E),
                   downloads.name,
                   '${downloads.tracks.length} треков',
-                  useSkeletonWhenNoImage: true,
+                  useSkeletonWhenNoImage: false,
                   onTapAt: (position) => _openPlaylist(
                     context,
                     PlayerController.downloadsPlaylistId,
@@ -163,7 +163,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     playlist.name,
                     '${playlist.tracks.length} треков',
                     imagePath: playlist.coverPath,
-                    useSkeletonWhenNoImage: true,
+                    useSkeletonWhenNoImage: false,
                     onTapAt: (position) =>
                         _openPlaylist(context, playlist.id, position),
                   ),

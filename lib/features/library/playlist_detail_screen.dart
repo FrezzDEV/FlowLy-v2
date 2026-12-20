@@ -172,25 +172,45 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 child: Row(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [
-                                    playlist.coverPath == null
-                                        ? const FlowLyArtworkSkeleton(
-                                            size: 72,
-                                            radius: 16,
-                                          )
-                                        : ClipRRect(
-                                            borderRadius: BorderRadius.circular(16),
-                                            child: Image.file(
-                                              File(playlist.coverPath!),
-                                              width: 72,
-                                              height: 72,
-                                              fit: BoxFit.cover,
-                                              errorBuilder: (_, __, ___) =>
-                                                  const FlowLyArtworkSkeleton(
-                                                size: 72,
-                                                radius: 16,
-                                              ),
-                                            ),
+                                    if (playlist.coverPath != null)
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(16),
+                                        child: Image.file(
+                                          File(playlist.coverPath!),
+                                          width: 72,
+                                          height: 72,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              _playlistArtworkFallback(
+                                            isFavorites: isFavorites,
+                                            isDownloads: isDownloads,
+                                            color: bannerColor,
                                           ),
+                                        ),
+                                      )
+                                    else if (playlist.tracks.isNotEmpty &&
+                                        playlist.tracks.first.imageUrl != null)
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(16),
+                                        child: Image.network(
+                                          playlist.tracks.first.imageUrl!,
+                                          width: 72,
+                                          height: 72,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              _playlistArtworkFallback(
+                                            isFavorites: isFavorites,
+                                            isDownloads: isDownloads,
+                                            color: bannerColor,
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      _playlistArtworkFallback(
+                                        isFavorites: isFavorites,
+                                        isDownloads: isDownloads,
+                                        color: bannerColor,
+                                      ),
                                     const SizedBox(width: 14),
                                     Expanded(
                                       child: Column(
@@ -515,4 +535,29 @@ class PlaylistDetailScreen extends StatelessWidget {
       },
     );
   }
+}
+
+
+Widget _playlistArtworkFallback({
+  required bool isFavorites,
+  required bool isDownloads,
+  required Color color,
+}) {
+  return Container(
+    width: 72,
+    height: 72,
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .85),
+      borderRadius: BorderRadius.circular(16),
+    ),
+    child: Icon(
+      isFavorites
+          ? Icons.favorite_rounded
+          : isDownloads
+              ? Icons.download_rounded
+              : Icons.queue_music_rounded,
+      color: Colors.white,
+      size: 34,
+    ),
+  );
 }

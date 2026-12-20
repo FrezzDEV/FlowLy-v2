@@ -99,6 +99,120 @@ void main() {
       ),
     ];
   });
+  test('local recommendations rank listened artists and exclude heard tracks', () {
+    const seed = PlayerTrack(
+      title: 'Cadillac',
+      artist: 'Morgenshtern',
+      album: 'Legendary',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 101,
+    );
+    const duplicateWithoutProviderId = PlayerTrack(
+      title: 'Cadillac',
+      artist: 'Morgenshtern',
+      album: 'Legendary',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+    );
+    const sameArtist = PlayerTrack(
+      title: 'El Problema',
+      artist: 'Morgenshtern',
+      album: 'Legendary',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 2, seconds: 50),
+      deezerId: 102,
+    );
+    const similarArtist = PlayerTrack(
+      title: 'Similar Sound',
+      artist: 'Similar Artist',
+      album: 'Debut',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3, seconds: 5),
+      deezerId: 103,
+      recommendationAffinity: .85,
+    );
+    const unrelated = PlayerTrack(
+      title: 'Classical Piano',
+      artist: 'Piano Artist',
+      album: 'Nocturnes',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 5),
+      deezerId: 104,
+    );
+
+    final results = MusicRecommendationEngine.recommend(
+      history: const [seed],
+      favorites: const [],
+      candidates: const [
+        unrelated,
+        similarArtist,
+        duplicateWithoutProviderId,
+        sameArtist,
+        seed,
+      ],
+      limit: 10,
+    );
+
+    expect(results, hasLength(2));
+    expect(results.first.deezerId, 102);
+    expect(results.map((track) => track.deezerId), contains(103));
+    expect(results.map((track) => track.deezerId), isNot(contains(101)));
+    expect(results.map((track) => track.title), isNot(contains('Cadillac')));
+    expect(results.map((track) => track.deezerId), isNot(contains(104)));
+  });
+
+  test('cold start recommendations use the local catalog', () {
+    const first = PlayerTrack(
+      title: 'Track One',
+      artist: 'Artist One',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 201,
+    );
+    const second = PlayerTrack(
+      title: 'Track Two',
+      artist: 'Artist Two',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 4),
+      deezerId: 202,
+    );
+
+    final results = MusicRecommendationEngine.recommend(
+      history: const [],
+      favorites: const [],
+      candidates: const [first, second],
+      limit: 1,
+    );
+
+    expect(results, hasLength(1));
+    expect(results.first.deezerId, 201);
+  });
+
+  test('favorite lookup uses the same identity as playlist mutations', () async {
+    final player = PlayerController.instance;
+    final track = PlayerController.catalog.first;
+
+    await player.addTrackToPlaylist(
+      PlayerController.favoritesPlaylistId,
+      track,
+    );
+    expect(player.isTrackFavorite(track), isTrue);
+
+    await player.removeTrackFromPlaylist(
+      PlayerController.favoritesPlaylistId,
+      track,
+    );
+    expect(player.isTrackFavorite(track), isFalse);
+  });
+
   testWidgets('FlowLy opens on home and navigation changes tabs', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
 

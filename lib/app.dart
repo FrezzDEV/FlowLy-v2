@@ -209,13 +209,13 @@ class _AppShellState extends State<AppShell> {
                   indicatorColor: Colors.transparent,
                   destinations: const [
                     NavigationDestination(
-                      icon: Icon(Icons.home_rounded, size: 24),
-                      selectedIcon: Icon(Icons.home_rounded, size: 26),
+                      icon: Icon(Icons.home_rounded, size: 24, color: Colors.white),
+                      selectedIcon: Icon(Icons.home_rounded, size: 26, color: Colors.white),
                       label: 'Главная',
                     ),
                     NavigationDestination(
-                      icon: Icon(Icons.search_rounded, size: 24),
-                      selectedIcon: Icon(Icons.search_rounded, size: 26),
+                      icon: Icon(Icons.search_rounded, size: 24, color: Colors.white),
+                      selectedIcon: Icon(Icons.search_rounded, size: 26, color: Colors.white),
                       label: 'Поиск',
                     ),
                     NavigationDestination(
