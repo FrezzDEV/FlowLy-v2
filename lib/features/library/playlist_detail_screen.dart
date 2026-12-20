@@ -531,10 +531,10 @@ class PlaylistDetailScreen extends StatelessWidget {
 
 Widget _playlistTrackNetworkArtwork(PlayerTrack track) {
   if (track.imageUrl == null || track.imageUrl!.isEmpty) {
-    return const FlowLyArtworkSkeleton(size: 52, radius: 11);
+    return const FlowLyArtworkSkeleton(size: 36, radius: 8);
   }
-  return Image.network(track.imageUrl!, width: 52, height: 52, fit: BoxFit.cover,
-    errorBuilder: (_, __, ___) => const FlowLyArtworkSkeleton(size: 52, radius: 11));
+  return Image.network(track.imageUrl!, width: 36, height: 36, fit: BoxFit.cover,
+    errorBuilder: (_, __, ___) => const FlowLyArtworkSkeleton(size: 36, radius: 8));
 }
 
 Widget _playlistArtworkFallback({
