@@ -32,10 +32,12 @@ class BigPlayerContent extends StatefulWidget {
     super.key,
     required this.player,
     required this.active,
+    this.onLyricsVisibilityChanged,
   });
 
   final PlayerController player;
   final bool active;
+  final ValueChanged<bool>? onLyricsVisibilityChanged;
 
   @override
   State<BigPlayerContent> createState() => _BigPlayerContentState();
@@ -458,10 +460,12 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     }
   }
 
-  void _showLyrics() {
+  Future<void> _showLyrics() async {
     final lyrics = _lyrics;
     if (lyrics == null || !lyrics.hasLyrics) return;
-    showModalBottomSheet<void>(
+    widget.onLyricsVisibilityChanged?.call(true);
+    try {
+      await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF17191E),
@@ -528,7 +532,10 @@ class _BigPlayerContentState extends State<BigPlayerContent>
           ),
         ),
       ),
-    );
+      );
+    } finally {
+      widget.onLyricsVisibilityChanged?.call(false);
+    }
   }
 
   void _seek(double value) {
