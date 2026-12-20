@@ -136,12 +136,12 @@ class DraggableViewState extends State<DraggableView>
   Future<void> openLyrics() async {
     if (!mounted || _progress.value < .5) return;
     _lyricsProgress.stop();
-    await _lyricsProgress.animateTo(1, duration: const Duration(milliseconds: 560), curve: Curves.easeOutCubic);
+    await _lyricsProgress.animateTo(1, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
   }
   Future<void> closeLyrics() async {
     if (!mounted) return;
     _lyricsProgress.stop();
-    await _lyricsProgress.animateTo(0, duration: const Duration(milliseconds: 480), curve: Curves.easeOutCubic);
+    await _lyricsProgress.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
   }
   void _updateLyricsDrag(double delta) {
     if (!mounted) return;
