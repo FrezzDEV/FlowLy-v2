@@ -764,6 +764,7 @@ class PlayerController extends ChangeNotifier {
       _ensureSystemPlaylists();
     }
 
+    unawaited(_cacheExistingLibraryArtwork());
     await _cleanupPartialDownloads();
     _refreshRecommendations();
     searchHistoryRevision.value++;
@@ -840,6 +841,27 @@ class PlayerController extends ChangeNotifier {
       );
     } catch (_) {
       // Recommendations remain available for the current session.
+    }
+  }
+
+  Future<void> _cacheExistingLibraryArtwork() async {
+    var changed = false;
+    final updated = [..._playlists];
+    for (var i = 0; i < updated.length; i++) {
+      final playlist = updated[i];
+      if (playlist.id != favoritesPlaylistId && playlist.id != downloadsPlaylistId) continue;
+      final tracks = <PlayerTrack>[];
+      for (final track in playlist.tracks) {
+        final cached = await _cacheTrackArtwork(track);
+        tracks.add(cached);
+        if (cached.localArtworkPath != track.localArtworkPath) changed = true;
+      }
+      if (tracks.isNotEmpty) updated[i] = playlist.copyWith(tracks: tracks);
+    }
+    if (changed) {
+      _playlists = updated;
+      await _persistPlaylists();
+      notifyListeners();
     }
   }
 
