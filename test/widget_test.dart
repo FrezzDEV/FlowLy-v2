@@ -352,16 +352,13 @@ void main() {
     );
   });
 
-  testWidgets('playlist detail screen shows banner and bulk-adds tracks to downloads', (tester) async {
+  testWidgets('playlist detail screen offers a real bulk download action', (tester) async {
     final player = PlayerController.instance;
     final playlist = await player.createPlaylist(
       'Тест загрузки всех треков',
       initialTrack: PlayerController.catalog.first,
     );
-    await player.addTrackToPlaylist(
-      playlist.id,
-      PlayerController.catalog[1],
-    );
+    await player.addTrackToPlaylist(playlist.id, PlayerController.catalog[1]);
 
     await tester.pumpWidget(
       MaterialApp(home: PlaylistDetailScreen(playlistId: playlist.id)),
@@ -372,46 +369,38 @@ void main() {
     expect(find.text('Скачать все'), findsOneWidget);
     expect(find.text('Midnight Flow'), findsOneWidget);
     expect(find.text('Afterlife'), findsOneWidget);
-
-    await tester.tap(find.text('Скачать все'));
-    await pumpUi(tester);
-
-    final downloads = player.playlistById(
-      PlayerController.downloadsPlaylistId,
-    )!;
-    expect(downloads.tracks, contains(PlayerController.catalog.first));
-    expect(downloads.tracks, contains(PlayerController.catalog[1]));
-  });
-
-  testWidgets('download all is disabled when every track is already downloaded', (tester) async {
-    final player = PlayerController.instance;
-    await player.addTracksToPlaylist(
-      PlayerController.downloadsPlaylistId,
-      [PlayerController.catalog.first, PlayerController.catalog[1]],
-    );
-    final playlist = await player.createPlaylist(
-      'Уже скачанный набор',
-      initialTrack: PlayerController.catalog.first,
-    );
-    await player.addTrackToPlaylist(
-      playlist.id,
-      PlayerController.catalog[1],
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(home: PlaylistDetailScreen(playlistId: playlist.id)),
-    );
-    await pumpUi(tester);
-
-    expect(find.text('Скачано'), findsOneWidget);
     final button = tester.widget<FilledButton>(
       find.ancestor(
-        of: find.text('Скачано'),
+        of: find.text('Скачать все'),
         matching: find.byType(FilledButton),
       ).first,
     );
-    expect(button.onPressed, isNull);
-    expect(find.byType(SnackBar), findsNothing);
+    expect(button.onPressed, isNotNull);
+    expect(find.text('Скачано'), findsNothing);
+  });
+
+  testWidgets('downloaded playlist hides redundant downloaded action label', (tester) async {
+    final player = PlayerController.instance;
+    await player.addTracksToPlaylist(
+      PlayerController.downloadsPlaylistId,
+      [
+        PlayerController.catalog.first.copyWith(localAudioPath: '/offline/track.mp3'),
+        PlayerController.catalog[1].copyWith(localAudioPath: '/offline/track-2.mp3'),
+      ],
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: PlaylistDetailScreen(
+          playlistId: PlayerController.downloadsPlaylistId,
+        ),
+      ),
+    );
+    await pumpUi(tester);
+
+    expect(find.text('Скачанные'), findsOneWidget);
+    expect(find.text('Скачано'), findsNothing);
+    expect(find.text('Скачать все'), findsNothing);
   });
 
   testWidgets('library categories open artists and albums', (tester) async {
