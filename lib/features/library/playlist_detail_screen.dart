@@ -60,7 +60,8 @@ class PlaylistDetailScreen extends StatelessWidget {
               (track) => downloadsPlaylist.tracks.any(
                 (downloaded) =>
                     downloaded.title == track.title &&
-                    downloaded.artist == track.artist,
+                    downloaded.artist == track.artist &&
+                    downloaded.localAudioPath != null,
               ),
             );
         final bannerColor = isFavorites
@@ -382,11 +383,11 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   SizedBox(
-                                    width: 24,
+                                    width: 16,
                                     child: Text('${index + 1}', textAlign: TextAlign.center,
                                       style: const TextStyle(color: Colors.white54, fontSize: 12)),
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: 4),
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(11),
                                     child: track.localArtworkPath != null
@@ -478,10 +479,10 @@ class PlaylistDetailScreen extends StatelessWidget {
                                       vertical: 3,
                                     ),
                                     leading: Row(mainAxisSize: MainAxisSize.min, children: [
-                                      SizedBox(width: 24, child: Text('${index + 1}', style: const TextStyle(color: Colors.white54))),
-                                      const SizedBox(width: 8),
+                                      SizedBox(width: 16, child: Text('${index + 1}', style: const TextStyle(color: Colors.white54))),
+                                      const SizedBox(width: 4),
                                       track.localArtworkPath != null
-                                          ? Image.file(File(track.localArtworkPath!), width: 52, height: 52, fit: BoxFit.cover)
+                                          ? Image.file(File(track.localArtworkPath!), width: 40, height: 40, fit: BoxFit.cover)
                                           : const FlowLyArtworkSkeleton(size: 52, radius: 11),
                                     ]),
                                     title: Text(
