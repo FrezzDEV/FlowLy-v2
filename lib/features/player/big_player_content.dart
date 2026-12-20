@@ -651,29 +651,53 @@ class _BigPlayerContentState extends State<BigPlayerContent>
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Center(
-            child: Semantics(
-              button: true,
-              label: 'Открыть текст песни',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: widget.onOpenLyrics,
-                onVerticalDragUpdate: (details) => widget.onLyricsDragUpdate(details.primaryDelta ?? 0),
-                onVerticalDragEnd: (details) => widget.onLyricsDragEnd(details.primaryVelocity ?? 0),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: .08),
-                    borderRadius: BorderRadius.circular(24),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.keyboard_arrow_up_rounded, color: Colors.white, size: 17),
-                      SizedBox(width: 5),
-                      Text('ТЕКСТ', style: TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 1.1)),
-                    ],
+          const SizedBox(height: 8),
+          Semantics(
+            button: true,
+            label: 'Открыть текст песни',
+            child: GestureDetector(
+              // The entire bottom strip is a dedicated lyrics handle. Keeping
+              // the vertical recognizer on this child makes it win against
+              // the surrounding scroll view and the player's drag surface.
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onOpenLyrics,
+              onVerticalDragUpdate: (details) =>
+                  widget.onLyricsDragUpdate(details.primaryDelta ?? 0),
+              onVerticalDragEnd: (details) =>
+                  widget.onLyricsDragEnd(details.primaryVelocity ?? 0),
+              child: SizedBox(
+                width: double.infinity,
+                height: 64,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: .08),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.keyboard_arrow_up_rounded,
+                          color: Colors.white,
+                          size: 17,
+                        ),
+                        SizedBox(width: 5),
+                        Text(
+                          'ТЕКСТ',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.1,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
