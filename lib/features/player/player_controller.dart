@@ -33,6 +33,7 @@ class PlayerTrack {
     this.deezerAlbumId,
     this.albumTrackCount,
     this.localAudioPath,
+    this.localArtworkPath,
     this.recommendationAffinity = 0,
   });
 
@@ -51,15 +52,17 @@ class PlayerTrack {
   final int? deezerAlbumId;
   final int? albumTrackCount;
   final String? localAudioPath;
+  final String? localArtworkPath;
   /// Relative similarity confidence assigned to a candidate source (0..1).
   final double recommendationAffinity;
 
-  PlayerTrack copyWith({String? localAudioPath, bool clearLocalAudioPath = false}) => PlayerTrack(
+  PlayerTrack copyWith({String? localAudioPath, bool clearLocalAudioPath = false, String? localArtworkPath, bool clearLocalArtworkPath = false}) => PlayerTrack(
     title: title, artist: artist, color: color, icon: icon, duration: duration,
     album: album, imageUrl: imageUrl, deezerId: deezerId, previewUrl: previewUrl,
     deezerLink: deezerLink, artistImageUrl: artistImageUrl, deezerArtistId: deezerArtistId,
     deezerAlbumId: deezerAlbumId, albumTrackCount: albumTrackCount,
     localAudioPath: clearLocalAudioPath ? null : (localAudioPath ?? this.localAudioPath),
+    localArtworkPath: clearLocalArtworkPath ? null : (localArtworkPath ?? this.localArtworkPath),
     recommendationAffinity: recommendationAffinity,
   );
 
@@ -447,6 +450,7 @@ class PlayerController extends ChangeNotifier {
     'deezerAlbumId': track.deezerAlbumId,
     'albumTrackCount': track.albumTrackCount,
     'localAudioPath': track.localAudioPath,
+    'localArtworkPath': track.localArtworkPath,
     'recommendationAffinity': track.recommendationAffinity,
   };
 
@@ -472,6 +476,7 @@ class PlayerController extends ChangeNotifier {
       deezerAlbumId: intValue(raw['deezerAlbumId']),
       albumTrackCount: intValue(raw['albumTrackCount']),
       localAudioPath: raw['localAudioPath']?.toString(),
+      localArtworkPath: raw['localArtworkPath']?.toString(),
       recommendationAffinity: raw['recommendationAffinity'] is num
           ? (raw['recommendationAffinity'] as num)
               .toDouble()
@@ -557,7 +562,7 @@ class PlayerController extends ChangeNotifier {
   ) async {
     final playlistIndex =
         _playlists.indexWhere((playlist) => playlist.id == playlistId);
-    if (playlistIndex < 0 || _playlists[playlistIndex].isSystem) return;
+    if (playlistIndex < 0) return;
 
     final tracks = _playlists[playlistIndex].tracks;
     if (fromIndex < 0 ||
@@ -953,8 +958,11 @@ class PlayerController extends ChangeNotifier {
     if (index < 0) return false;
     final playlist = _playlists[index];
     if (playlist.tracks.any((item) => _sameTrack(item, track))) return false;
+    final savedTrack = playlistId == favoritesPlaylistId
+        ? await _cacheTrackArtwork(track)
+        : track;
     final updated = [..._playlists];
-    updated[index] = playlist.copyWith(tracks: [...playlist.tracks, track]);
+    updated[index] = playlist.copyWith(tracks: [...playlist.tracks, savedTrack]);
     _playlists = updated;
     if (playlistId == favoritesPlaylistId) _refreshRecommendations();
     notifyListeners();
@@ -972,8 +980,11 @@ class PlayerController extends ChangeNotifier {
     final playlist = _playlists[index];
     final updatedTracks = [...playlist.tracks];
     var addedCount = 0;
-    for (final track in tracks) {
-      if (updatedTracks.any((item) => _sameTrack(item, track))) continue;
+    for (final originalTrack in tracks) {
+      if (updatedTracks.any((item) => _sameTrack(item, originalTrack))) continue;
+      final track = playlistId == favoritesPlaylistId
+          ? await _cacheTrackArtwork(originalTrack)
+          : originalTrack;
       updatedTracks.add(track);
       addedCount++;
     }
@@ -1337,6 +1348,25 @@ class PlayerController extends ChangeNotifier {
     client?.close();
   }
 
+  Future<PlayerTrack> _cacheTrackArtwork(PlayerTrack track) async {
+    if (track.localArtworkPath != null && await File(track.localArtworkPath!).exists()) return track;
+    final url = track.imageUrl;
+    if (url == null || url.isEmpty) return track;
+    try {
+      final response = await http.get(Uri.parse(url)).timeout(const Duration(seconds: 20));
+      if (response.statusCode != 200 || response.bodyBytes.isEmpty) return track;
+      final root = await getApplicationSupportDirectory();
+      final directory = Directory('${root.path}/FlowLy/artwork');
+      await directory.create(recursive: true);
+      final name = track.deezerId?.toString() ?? Uri.encodeComponent('${track.artist}_${track.title}').replaceAll('/', '_');
+      final file = File('${directory.path}/$name.jpg');
+      await file.writeAsBytes(response.bodyBytes, flush: true);
+      return track.copyWith(localArtworkPath: file.path);
+    } catch (_) {
+      return track;
+    }
+  }
+
   /// Downloads a full audio stream to app-private storage for offline playback.
   /// This requires an API-matched YouTube video ID; Deezer previews are never
   /// presented as full offline downloads.
@@ -1396,8 +1426,8 @@ class PlayerController extends ChangeNotifier {
       if (!_activeDownloads.containsKey(key)) {
         throw StateError('Загрузка отменена.');
       }
-      if (total != null && received != total) {
-        throw HttpException('Загрузка аудио завершилась не полностью ($received из $total байт).');
+      if (received == 0 || (total != null && received != total)) {
+        throw HttpException('Загрузка аудио завершилась не полностью ($received из ${total ?? 0} байт).');
       }
       if (await destination.exists()) await destination.delete();
       await partialFile.rename(destination.path);
@@ -1408,7 +1438,8 @@ class PlayerController extends ChangeNotifier {
         final downloads = _playlists[downloadsIndex];
         final tracks = [...downloads.tracks];
         final existingIndex = tracks.indexWhere((item) => _sameTrack(item, track));
-        final downloaded = track.copyWith(localAudioPath: destination.path);
+        final withArtwork = await _cacheTrackArtwork(track);
+        final downloaded = withArtwork.copyWith(localAudioPath: destination.path);
         if (existingIndex >= 0) {
           tracks[existingIndex] = downloaded;
         } else {
