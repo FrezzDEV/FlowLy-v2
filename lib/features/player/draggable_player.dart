@@ -227,10 +227,10 @@ class DraggableViewState extends State<DraggableView>
             lerpDouble(_navBarHeight + safeBottom, 0, t)!;
         final radius = lerpDouble(_miniRadius, 0, t)!;
 
-        final playerBackground = Color.lerp(
-          Color.alphaBlend(track.color.withValues(alpha: .35), const Color(0xFF191919)),
-          const Color(0xFF1A0D2E), lyricsT,
-        )!;
+        final playerBackground = Color.alphaBlend(
+          track.color.withValues(alpha: .35),
+          const Color(0xFF191919),
+        );
         final miniOpacity = 1 - _remap(t, 0, 0.3);
         final expandedOpacity = _remap(t, 0.5, 1);
 
