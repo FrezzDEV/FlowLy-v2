@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, develop, "feature/**"]
+    branches: [main, develop, "feature/**", "fix/**"]
   pull_request:
   workflow_dispatch:
 
@@ -66,16 +66,66 @@ jobs:
           content = content.replace("</application>", media_components + "    </application>", 1)
           manifest.write_text(content)
           PY
-          mkdir -p android/app/src/main/res/drawable android/app/src/main/res/raw
-          # Material notification action icons: favorite (filled) and favorite_border (outline).
-          cat > android/app/src/main/res/drawable/favorite.xml <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="24dp" android:height="24dp"
-              android:viewportWidth="24" android:viewportHeight="24">
-              <path android:fillColor="#FFFFFFFF"
-                  android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54z" />
-          </vector>
-          EOF
+          python3 -m pip install --break-system-packages pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image, ImageDraw
+          import math
+
+          root = Path("android/app/src/main/res")
+          densities = {"mdpi": 1, "hdpi": 1.5, "xhdpi": 2, "xxhdpi": 3, "xxxhdpi": 4}
+          names = ("previous", "pause", "play", "next", "favorite", "favorite_border")
+
+          def make_icon(name, scale):
+              # Draw at 4x for clean antialiased edges, then export at the
+              # exact Android density (24dp x density).
+              factor = 4
+              size = round(24 * scale)
+              canvas = size * factor
+              k = scale * factor
+              image = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
+              draw = ImageDraw.Draw(image)
+              white = (255, 255, 255, 255)
+              def p(x, y):
+                  return (round(x * k), round(y * k))
+              if name == "previous":
+                  draw.polygon([p(6, 12), p(18, 4), p(18, 20)], fill=white)
+                  draw.rectangle([p(4, 4), p(6, 20)], fill=white)
+              elif name == "next":
+                  draw.polygon([p(18, 12), p(6, 4), p(6, 20)], fill=white)
+                  draw.rectangle([p(18, 4), p(20, 20)], fill=white)
+              elif name == "pause":
+                  draw.rounded_rectangle([p(6, 4), p(10, 20)], radius=round(k), fill=white)
+                  draw.rounded_rectangle([p(14, 4), p(18, 20)], radius=round(k), fill=white)
+              elif name == "play":
+                  draw.polygon([p(7, 4), p(19, 12), p(7, 20)], fill=white)
+              else:
+                  points = []
+                  for i in range(240):
+                      t = 2 * math.pi * i / 240
+                      x = 16 * math.sin(t) ** 3
+                      y = 13 * math.cos(t) - 5 * math.cos(2*t) - 2 * math.cos(3*t) - math.cos(4*t)
+                      points.append(p(12 + x * 0.48, 12 - y * 0.48))
+                  if name == "favorite":
+                      draw.polygon(points, fill=white)
+                  else:
+                      draw.line(points + [points[0]], fill=white, width=max(2, round(1.9*k)), joint="curve")
+              return image.resize((size, size), Image.Resampling.LANCZOS)
+
+          for density, scale in densities.items():
+              folder = root / f"drawable-{density}"
+              folder.mkdir(parents=True, exist_ok=True)
+              for name in names:
+                  make_icon(name, scale).save(folder / f"ic_flowly_{name}.png", optimize=True)
+
+          raw = root / "raw"
+          raw.mkdir(parents=True, exist_ok=True)
+          (raw / "keep.xml").write_text(
+              '<resources xmlns:tools="http://schemas.android.com/tools" '
+              'tools:keep="@drawable/ic_flowly_previous,@drawable/ic_flowly_pause,@drawable/ic_flowly_play,@drawable/ic_flowly_next,@drawable/ic_flowly_favorite,@drawable/ic_flowly_favorite_border" />\\n',
+              encoding="utf-8",
+          )
+          PY
           cat > android/app/src/main/res/drawable/favorite_border.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="24dp" android:height="24dp"

@@ -55,17 +55,32 @@ class FlowLyAudioHandler extends BaseAudioHandler {
     _lastPublishedPlaying = servicePlaying;
     _lastPublishedFavorite = favorite;
     _lastPublishedPosition = position;
+
     playbackState.add(PlaybackState(
       controls: <MediaControl>[
-        MediaControl.skipToPrevious,
-        servicePlaying ? MediaControl.pause : MediaControl.play,
-        MediaControl.skipToNext,
+        const MediaControl(
+          androidIcon: 'drawable/ic_flowly_previous',
+          label: 'Предыдущий трек',
+          action: MediaAction.skipToPrevious,
+        ),
+        MediaControl(
+          androidIcon: servicePlaying
+              ? 'drawable/ic_flowly_pause'
+              : 'drawable/ic_flowly_play',
+          label: servicePlaying ? 'Пауза' : 'Воспроизвести',
+          action: servicePlaying ? MediaAction.pause : MediaAction.play,
+        ),
+        const MediaControl(
+          androidIcon: 'drawable/ic_flowly_next',
+          label: 'Следующий трек',
+          action: MediaAction.skipToNext,
+        ),
         MediaControl.custom(
-          name: 'favorite',
-          label: favorite ? 'Убрать из избранного' : 'В избранное',
           androidIcon: favorite
-              ? 'drawable/favorite'
-              : 'drawable/favorite_border',
+              ? 'drawable/ic_flowly_favorite'
+              : 'drawable/ic_flowly_favorite_border',
+          label: favorite ? 'Убрать из избранного' : 'В избранное',
+          name: 'favorite',
         ),
       ],
       androidCompactActionIndices: const <int>[0, 1, 2],
