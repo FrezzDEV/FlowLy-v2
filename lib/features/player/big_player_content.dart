@@ -466,12 +466,22 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     widget.onLyricsVisibilityChanged?.call(true);
     try {
       await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF17191E),
-      builder: (sheetContext) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.of(sheetContext).size.height * .72,
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: const Color(0xFF17191E),
+        // Make the lyrics panel's movement from the bottom explicit and
+        // perceptible instead of letting it appear as a sudden content swap.
+        sheetAnimationStyle: const AnimationStyle(
+          duration: Duration(milliseconds: 420),
+          reverseDuration: Duration(milliseconds: 260),
+        ),
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        builder: (sheetContext) => SafeArea(
+          child: SizedBox(
+            height: MediaQuery.of(sheetContext).size.height * .72,
           child: Column(
             children: [
               const SizedBox(height: 14),
