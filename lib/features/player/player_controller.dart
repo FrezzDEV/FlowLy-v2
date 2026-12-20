@@ -1465,6 +1465,24 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  /// Downloads tracks one by one so a single unavailable source does not abort the batch.
+  Future<List<String>> downloadTracks(Iterable<PlayerTrack> tracks) async {
+    final failures = <String>[];
+    for (final track in tracks) {
+      final existing = playlistById(downloadsPlaylistId)?.tracks
+          .where((item) => _sameTrack(item, track))
+          .cast<PlayerTrack?>()
+          .firstWhere((item) => item != null, orElse: () => null);
+      if (existing?.localAudioPath != null && await File(existing!.localAudioPath!).exists()) continue;
+      try {
+        await downloadTrack(track);
+      } catch (error) {
+        failures.add('${track.title}: $error');
+      }
+    }
+    return failures;
+  }
+
   Future<void> _applyAudioSource(
     int request,
     Future<void> Function() apply,
