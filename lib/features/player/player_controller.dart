@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/material.dart';
+import '../../core/data/lyrics/lrclib_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -1017,6 +1018,18 @@ class PlayerController extends ChangeNotifier {
 
   Duration get position => _hasAudioSource ? _audioPlayer.position : Duration.zero;
 
+  void _prefetchLyrics(PlayerTrack track) {
+    unawaited(
+      LrclibService.instance.fetch(
+        deezerId: track.deezerId,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        duration: track.duration,
+      ).catchError((Object _) => null),
+    );
+  }
+
   Future<void> playTrack(PlayerTrack track) async {
     if (_sameTrack(track, _currentTrack)) {
       await togglePlay();
@@ -1032,6 +1045,7 @@ class PlayerController extends ChangeNotifier {
     } catch (_) {}
     if (request != _audioRequest) return;
     _currentTrack = track;
+    _prefetchLyrics(track);
     _currentTrackTags = const <LastFmTag>[];
     _lastFmSimilarTracks = const <LastFmTrack>[];
     final index = catalog.indexWhere((item) => _sameTrack(item, track));
@@ -1097,6 +1111,7 @@ class PlayerController extends ChangeNotifier {
             queueSeen.add(item.deezerId?.toString() ??
                 '${item.title}|${item.artist}')),
       ];
+      if (_playQueue.length > 1) _prefetchLyrics(_playQueue[1]);
       _refreshRecommendations();
       notifyListeners();
       unawaited(_cacheRecommendationCandidates());
