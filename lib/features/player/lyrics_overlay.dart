@@ -4,9 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 
 import '../../core/data/lyrics/lrclib_service.dart';
+import 'animated_music_player.dart' show AlbumCover;
 import 'player_controller.dart';
 
 class LyricsImmersiveLayer extends StatefulWidget {
@@ -31,18 +31,17 @@ class LyricsImmersiveLayer extends StatefulWidget {
 
 class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     with TickerProviderStateMixin {
-  late final AnimationController _breath;
+  static const double _lineExtent = 84;
+
   late final Ticker _positionTicker;
-  final ValueNotifier<double> _seconds = ValueNotifier<double>(0);
   final ScrollController _scroll = ScrollController();
-  final Map<int, GlobalKey> _lineKeys = <int, GlobalKey>{};
+  final ValueNotifier<int> _activeLine = ValueNotifier<int>(-1);
   TrackLyrics? _lyrics;
   bool _loading = true;
   String? _loadedTrackId;
-  int _activeLine = -1;
   int _request = 0;
-  Color _coverAccent = const Color(0xFFE6008D);
-  Color _coverAccentSecondary = const Color(0xFF6D28D9);
+  int _lastScrolledLine = -1;
+  Duration _lastPositionCheck = Duration.zero;
 
   String _trackId(PlayerTrack track) =>
       track.deezerId?.toString() ?? '${track.title}|${track.artist}';
@@ -50,13 +49,12 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   @override
   void initState() {
     super.initState();
-    _breath = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 14),
-    )..repeat(reverse: true);
-    _positionTicker = createTicker((_) {
-      final next = widget.player.position.inMilliseconds / 1000.0;
-      if ((next - _seconds.value).abs() > .012) _seconds.value = next;
+    _positionTicker = createTicker((elapsed) {
+      if (elapsed - _lastPositionCheck < const Duration(milliseconds: 80)) {
+        return;
+      }
+      _lastPositionCheck = elapsed;
+      _syncActiveLine();
     })..start();
     widget.player.addListener(_onPlayerChanged);
     _loadForCurrentTrack();
@@ -75,21 +73,23 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   void _onPlayerChanged() {
     if (_trackId(widget.player.currentTrack) != _loadedTrackId) {
       _loadForCurrentTrack();
+    } else {
+      _syncActiveLine();
     }
   }
 
   Future<void> _loadForCurrentTrack() async {
     final track = widget.player.currentTrack;
     final id = _trackId(track);
-    unawaited(_loadCoverPalette(track));
     final request = ++_request;
     _loadedTrackId = id;
     _lyrics = null;
     _loading = true;
-    _activeLine = -1;
-    _lineKeys.clear();
+    _activeLine.value = -1;
+    _lastScrolledLine = -1;
     if (_scroll.hasClients) _scroll.jumpTo(0);
     if (mounted) setState(() {});
+
     try {
       final result = await LrclibService.instance.fetch(
         deezerId: track.deezerId,
@@ -98,11 +98,16 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
         album: track.album,
         duration: track.duration,
       );
-      if (!mounted || request != _request || id != _trackId(widget.player.currentTrack)) return;
+      if (!mounted ||
+          request != _request ||
+          id != _trackId(widget.player.currentTrack)) {
+        return;
+      }
       setState(() {
         _lyrics = result;
         _loading = false;
       });
+      _syncActiveLine(forceScroll: true);
     } catch (_) {
       if (!mounted || request != _request) return;
       setState(() {
@@ -112,214 +117,121 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     }
   }
 
-  Future<void> _loadCoverPalette([PlayerTrack? source]) async {
-    final track = source ?? widget.player.currentTrack;
-    final url = track.imageUrl;
-    if (url == null || url.isEmpty) return;
-    final trackId = _trackId(track);
-    try {
-      final response = await NetworkAssetBundle(Uri.parse(url)).load(url);
-      final codec = await ui.instantiateImageCodec(
-        response.buffer.asUint8List(),
-        targetWidth: 24,
-        targetHeight: 24,
-      );
-      try {
-        final frame = await codec.getNextFrame();
-        try {
-          final bytes = await frame.image.toByteData(
-            format: ui.ImageByteFormat.rawRgba,
-          );
-          if (bytes == null) return;
-          var red = 0;
-          var green = 0;
-          var blue = 0;
-          var count = 0;
-          for (var offset = 0; offset < bytes.lengthInBytes; offset += 16) {
-            if (bytes.getUint8(offset + 3) < 128) continue;
-            red += bytes.getUint8(offset);
-            green += bytes.getUint8(offset + 1);
-            blue += bytes.getUint8(offset + 2);
-            count++;
-          }
-          if (count == 0) return;
-          final sampled = Color.fromARGB(
-            255,
-            (red / count).round(),
-            (green / count).round(),
-            (blue / count).round(),
-          );
-          final hsl = HSLColor.fromColor(sampled);
-          final vivid = hsl
-              .withSaturation(math.max(.58, hsl.saturation).toDouble())
-              .withLightness(.46)
-              .toColor();
-          if (!mounted || trackId != _trackId(widget.player.currentTrack)) return;
-          setState(() {
-            _coverAccent = Color.lerp(
-              vivid,
-              const Color(0xFFE6008D),
-              .32,
-            )!;
-            _coverAccentSecondary = Color.lerp(
-              vivid,
-              const Color(0xFF6D28D9),
-              .58,
-            )!;
-          });
-        } finally {
-          frame.image.dispose();
-        }
-      } finally {
-        codec.dispose();
+  int _findActiveLine(List<LyricsLine> lines, Duration position) {
+    var low = 0;
+    var high = lines.length - 1;
+    var result = -1;
+    final milliseconds = position.inMilliseconds;
+    while (low <= high) {
+      final middle = (low + high) >> 1;
+      if (lines[middle].time.inMilliseconds <= milliseconds) {
+        result = middle;
+        low = middle + 1;
+      } else {
+        high = middle - 1;
       }
-    } catch (_) {
-      // Keep the Cadillac-inspired fuchsia/violet palette if artwork is offline.
     }
+    return result;
   }
 
-  List<double> _hueRotationMatrix(double angle) {
-    final cosine = math.cos(angle);
-    final sine = math.sin(angle);
-    return [
-      .213 + cosine * .787 - sine * .213,
-      .715 - cosine * .715 - sine * .715,
-      .072 - cosine * .072 + sine * .928, 0, 0,
-      .213 - cosine * .213 + sine * .143,
-      .715 + cosine * .285 + sine * .140,
-      .072 - cosine * .072 - sine * .283, 0, 0,
-      .213 - cosine * .213 - sine * .787,
-      .715 - cosine * .715 + sine * .715,
-      .072 + cosine * .928 + sine * .072, 0, 0,
-      0, 0, 0, 1, 0,
-    ];
+  void _syncActiveLine({bool forceScroll = false}) {
+    final lines = _lyrics?.synced;
+    if (lines == null || lines.isEmpty) return;
+    final next = _findActiveLine(lines, widget.player.position);
+    if (next == _activeLine.value && !forceScroll) return;
+    _activeLine.value = next;
+    if (next >= 0) _scrollToActive(next);
   }
-
-  List<double> _saturationMatrix(double saturation) => [
-    .213 + .787 * saturation,
-    .715 - .715 * saturation,
-    .072 - .072 * saturation, 0, 0,
-    .213 - .213 * saturation,
-    .715 + .285 * saturation,
-    .072 - .072 * saturation, 0, 0,
-    .213 - .213 * saturation,
-    .715 - .715 * saturation,
-    .072 + .928 * saturation, 0, 0,
-    0, 0, 0, 1, 0,
-  ];
 
   void _scrollToActive(int active) {
-    if (active < 0 || active == _activeLine) return;
-    _activeLine = active;
+    if (active < 0 || active == _lastScrolledLine) return;
+    _lastScrolledLine = active;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      final target = _lineKeys[active]?.currentContext;
-      if (target == null) return;
-      unawaited(Scrollable.ensureVisible(
-        target,
-        alignment: .355,
-        alignmentPolicy: ScrollPositionAlignmentPolicy.explicit,
-        duration: const Duration(milliseconds: 320),
+      final target = (active * _lineExtent) -
+          (_scroll.position.viewportDimension * .35);
+      final offset = target
+          .clamp(0.0, _scroll.position.maxScrollExtent)
+          .toDouble();
+      // Fixed-extent lazy rows make seeking to the active lyric cheap.
+      unawaited(_scroll.animateTo(
+        offset,
+        duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       ));
     });
   }
 
-  Widget _backdrop() => AnimatedBuilder(
-    animation: _breath,
-    builder: (context, _) {
-      final pulse = Curves.easeInOutSine.transform(_breath.value);
-      final hueAngle = pulse * 14 * math.pi / 180;
-      return Transform.scale(
-        scale: ui.lerpDouble(1.18, 1.08, widget.progress)! + pulse * .012,
-        child: ColorFiltered(
-          colorFilter: ui.ColorFilter.matrix(_saturationMatrix(1.55)),
-          child: ColorFiltered(
-            colorFilter: ui.ColorFilter.matrix(_hueRotationMatrix(hueAngle)),
+  Widget _backdrop() {
+    final track = widget.player.currentTrack;
+    final size = MediaQuery.sizeOf(context);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ColoredBox(
+          color: Color.alphaBlend(
+            track.color.withValues(alpha: .35),
+            const Color(0xFF191919),
+          ),
+        ),
+        IgnorePointer(
+          child: Opacity(
+            opacity: .30,
             child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 60, sigmaY: 60),
-              child: Stack(
-            fit: StackFit.expand,
-            children: [
-              ColoredBox(
-                color: Color.lerp(
-                  const Color(0xFF191919),
-                  widget.player.currentTrack.color,
-                  .42,
-                )!,
-              ),
-              Positioned(
-                left: -100 + pulse * 24,
-                top: -90 + pulse * 18,
-                width: 390,
-                height: 470,
-                child: DecoratedBox(decoration: BoxDecoration(
-                  gradient: RadialGradient(colors: [
-                    _coverAccent.withValues(alpha: .76),
-                    _coverAccent.withValues(alpha: 0),
-                  ]),
-                )),
-              ),
-              Positioned(
-                right: -130 - pulse * 20,
-                bottom: -80 + pulse * 14,
-                width: 430,
-                height: 470,
-                child: DecoratedBox(decoration: BoxDecoration(
-                  gradient: RadialGradient(colors: [
-                    _coverAccentSecondary.withValues(alpha: .82),
-                    _coverAccentSecondary.withValues(alpha: 0),
-                  ]),
-                )),
-              ),
-              Positioned(
-                left: -40, right: -40, bottom: -100, height: 380,
-                child: DecoratedBox(decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: const Alignment(0, .8),
-                    colors: [
-                      const Color(0xFF0F172A).withValues(alpha: .96),
-                      const Color(0xFF0F172A).withValues(alpha: 0),
-                    ],
+              imageFilter: ui.ImageFilter.blur(sigmaX: 54, sigmaY: 54),
+              child: SizedBox.expand(
+                child: FittedBox(
+                  fit: BoxFit.cover,
+                  child: SizedBox(
+                    width: size.height,
+                    height: size.height,
+                    child: AlbumCover(track: track, size: size.height),
                   ),
-                )),
-              ),
-            ],
+                ),
               ),
             ),
           ),
         ),
-      );
-    },
-  );
+        const ColoredBox(color: Color(0x57000000)),
+      ],
+    );
+  }
 
   Widget _lyricLine(LyricsLine line, int index, int active) {
     final distance = active < 0 ? 2 : (index - active).abs();
-    final opacity = distance == 0 ? 1.0 : distance == 1 ? .66 : distance == 2 ? .46 : .28;
-    final blur = distance == 1 ? .12 : distance >= 3 ? .4 : 0.0;
-    final scale = distance == 0 ? 1.04 : distance == 1 ? .99 : .96;
+    final opacity = distance == 0
+        ? 1.0
+        : distance == 1
+            ? .66
+            : distance == 2
+                ? .46
+                : .28;
+    final scale = distance == 0 ? 1.025 : distance == 1 ? .99 : .96;
     final delay = math.min(index, 12) * .018;
-    final entrance = ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
-    final key = _lineKeys.putIfAbsent(index, GlobalKey.new);
+    final entrance =
+        ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
+
     return Opacity(
       opacity: opacity * entrance,
       child: Transform.translate(
-        offset: Offset(0, (1 - entrance) * 12),
+        offset: Offset(0, (1 - entrance) * 10),
         child: Transform.scale(
           scale: scale,
           alignment: Alignment.centerLeft,
           child: Padding(
-            key: key,
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
               child: Text(
                 line.text,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: distance == 0 ? 25 : 22,
                   height: 1.22,
-                  fontWeight: distance == 0 ? FontWeight.w700 : FontWeight.w600,
+                  fontWeight:
+                      distance == 0 ? FontWeight.w700 : FontWeight.w600,
                 ),
               ),
             ),
@@ -331,56 +243,83 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
 
   Widget _lyricsContent(double topInset) {
     if (_loading) {
-      return const Center(child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white70)),
-          SizedBox(height: 16),
-          Text('Ищем текст песни…', style: TextStyle(color: Colors.white70, fontSize: 14)),
-        ],
-      ));
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: Colors.white70,
+              ),
+            ),
+            SizedBox(height: 16),
+            Text(
+              'Ищем текст песни…',
+              style: TextStyle(color: Colors.white70, fontSize: 14),
+            ),
+          ],
+        ),
+      );
     }
+
     final lyrics = _lyrics;
     if (lyrics == null || !lyrics.hasLyrics) {
-      return const Center(child: Text(
-        'Текст песни пока недоступен',
-        style: TextStyle(color: Colors.white70, fontSize: 16),
-      ));
+      return const Center(
+        child: Text(
+          'Текст песни пока недоступен',
+          style: TextStyle(color: Colors.white70, fontSize: 16),
+        ),
+      );
     }
+
     if (lyrics.synced.isEmpty) {
       return SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 18, 24, 100),
-        child: Text(lyrics.plain ?? '', style: const TextStyle(
-          color: Colors.white, fontSize: 22, height: 1.65, fontWeight: FontWeight.w600,
-        )),
+        child: Text(
+          lyrics.plain ?? '',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 22,
+            height: 1.65,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       );
     }
-    return ValueListenableBuilder<double>(
-      valueListenable: _seconds,
-      builder: (context, seconds, _) {
-        final active = lyrics.synced.lastIndexWhere(
-          (line) => line.time.inMilliseconds <= seconds * 1000,
-        );
-        _scrollToActive(active);
-        return ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) => const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Colors.transparent, Colors.white, Colors.white, Colors.transparent],
-            stops: [0, .12, .88, 1],
-          ).createShader(bounds),
-          child: ListView(
-            controller: _scroll,
-            physics: const ClampingScrollPhysics(),
-            padding: EdgeInsets.fromLTRB(24, topInset + 100, 24, MediaQuery.sizeOf(context).height * .48),
-            children: List<Widget>.generate(
-              lyrics.synced.length,
-              (index) => _lyricLine(lyrics.synced[index], index, active),
-            ),
+
+    return ValueListenableBuilder<int>(
+      valueListenable: _activeLine,
+      builder: (context, active, _) => ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (bounds) => const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            Colors.transparent,
+            Colors.white,
+            Colors.white,
+            Colors.transparent,
+          ],
+          stops: [0, .12, .88, 1],
+        ).createShader(bounds),
+        child: ListView.builder(
+          controller: _scroll,
+          physics: const ClampingScrollPhysics(),
+          itemExtent: _lineExtent,
+          padding: EdgeInsets.fromLTRB(
+            24,
+            topInset + 100,
+            24,
+            MediaQuery.sizeOf(context).height * .48,
           ),
-        );
-      },
+          itemCount: lyrics.synced.length,
+          itemBuilder: (context, index) =>
+              _lyricLine(lyrics.synced[index], index, active),
+        ),
+      ),
     );
   }
 
@@ -395,7 +334,10 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
         children: [
           Positioned.fill(child: _backdrop()),
           Positioned(
-            top: top + 14, left: 82, right: 68, height: 48,
+            top: top + 14,
+            left: 82,
+            right: 68,
+            height: 48,
             child: Opacity(
               opacity: (widget.progress - .15).clamp(0.0, 1.0).toDouble(),
               child: Align(
@@ -404,10 +346,25 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                   mainAxisAlignment: MainAxisAlignment.center,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w700)),
-                    Text(track.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                    Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -415,12 +372,17 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
           ),
           Positioned.fill(top: top + 70, child: _lyricsContent(top)),
           Positioned(
-            top: top + 10, left: 12, width: 60, height: 52,
+            top: top + 10,
+            left: 12,
+            width: 60,
+            height: 52,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onClose,
-              onVerticalDragUpdate: (details) => widget.onDragUpdate(details.primaryDelta ?? 0),
-              onVerticalDragEnd: (details) => widget.onDragEnd(details.primaryVelocity ?? 0),
+              onVerticalDragUpdate: (details) =>
+                  widget.onDragUpdate(details.primaryDelta ?? 0),
+              onVerticalDragEnd: (details) =>
+                  widget.onDragEnd(details.primaryVelocity ?? 0),
               child: const SizedBox.expand(),
             ),
           ),
@@ -433,8 +395,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   void dispose() {
     widget.player.removeListener(_onPlayerChanged);
     _positionTicker.dispose();
-    _breath.dispose();
-    _seconds.dispose();
+    _activeLine.dispose();
     _scroll.dispose();
     super.dispose();
   }
