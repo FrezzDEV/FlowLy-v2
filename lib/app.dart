@@ -207,7 +207,7 @@ class _AppShellState extends State<AppShell> {
                   },
                   backgroundColor: const Color(0xFF101114),
                   indicatorColor: Colors.transparent,
-                  destinations: const [
+                  destinations: [
                     NavigationDestination(
                       icon: Icon(Icons.home_rounded, size: 24, color: _selected == 0 ? Colors.white : const Color(0xFF8E8E8E)),
                       selectedIcon: Icon(Icons.home_rounded, size: 26, color: Colors.white),
