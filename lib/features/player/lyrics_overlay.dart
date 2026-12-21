@@ -36,6 +36,8 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   late final Ticker _positionTicker;
   final ScrollController _scroll = ScrollController();
   final ValueNotifier<int> _activeLine = ValueNotifier<int>(-1);
+  final ValueNotifier<Duration> _playbackPosition =
+      ValueNotifier<Duration>(Duration.zero);
   TrackLyrics? _lyrics;
   bool _loading = true;
   String? _loadedTrackId;
@@ -54,6 +56,10 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
         return;
       }
       _lastPositionCheck = elapsed;
+      final position = widget.player.position;
+      if (_playbackPosition.value != position) {
+        _playbackPosition.value = position;
+      }
       _syncActiveLine();
     })..start();
     widget.player.addListener(_onPlayerChanged);
@@ -201,7 +207,13 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     );
   }
 
-  Widget _lyricLine(LyricsLine line, int index, int active) {
+  Widget _lyricLine(
+    LyricsLine line,
+    int index,
+    int active,
+    Duration position,
+    List<LyricsLine> lines,
+  ) {
     final distance = active < 0 ? 2 : (index - active).abs();
     final opacity = distance == 0
         ? 1.0
@@ -215,6 +227,34 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     final entrance =
         ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
 
+    // The active line fills left-to-right between its timestamp and the
+    // next lyric timestamp. Finished lines remain white; upcoming stay gray.
+    var fill = index < active ? 1.0 : 0.0;
+    if (index == active) {
+      final start = line.time.inMilliseconds;
+      final end = index + 1 < lines.length
+          ? lines[index + 1].time.inMilliseconds
+          : widget.player.currentTrack.duration.inMilliseconds;
+      fill = ((position.inMilliseconds - start) / math.max(1, end - start))
+          .clamp(0.0, 1.0)
+          .toDouble();
+    }
+
+    // Hide ad-libs/backing vocals in parentheses until their line starts.
+    final revealParentheses = index <= active;
+    final parts = line.text.split(RegExp(r'(\\([^)]*\\))'));
+    final spans = <TextSpan>[];
+    for (final part in parts) {
+      if (part.isEmpty) continue;
+      final parenthetical = part.startsWith('(') && part.endsWith(')');
+      spans.add(TextSpan(
+        text: part,
+        style: parenthetical && !revealParentheses
+            ? const TextStyle(color: Colors.transparent)
+            : null,
+      ));
+    }
+
     return Opacity(
       opacity: opacity * entrance,
       child: Transform.translate(
@@ -226,16 +266,30 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Align(
               alignment: Alignment.centerLeft,
-              child: Text(
-                line.text,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: distance == 0 ? 25 : 22,
-                  height: 1.22,
-                  fontWeight:
-                      distance == 0 ? FontWeight.w700 : FontWeight.w600,
+              child: ShaderMask(
+                blendMode: BlendMode.srcIn,
+                shaderCallback: (bounds) => LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: const [
+                    Colors.white,
+                    Colors.white,
+                    Color(0xFF777777),
+                    Color(0xFF777777),
+                  ],
+                  stops: [0, fill, fill, 1],
+                ).createShader(bounds),
+                child: Text.rich(
+                  TextSpan(children: spans),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: distance == 0 ? 25 : 22,
+                    height: 1.22,
+                    fontWeight:
+                        distance == 0 ? FontWeight.w700 : FontWeight.w600,
+                  ),
                 ),
               ),
             ),
@@ -296,7 +350,9 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
 
     return ValueListenableBuilder<int>(
       valueListenable: _activeLine,
-      builder: (context, active, _) => ShaderMask(
+      builder: (context, active, _) => ValueListenableBuilder<Duration>(
+        valueListenable: _playbackPosition,
+        builder: (context, position, _) => ShaderMask(
         blendMode: BlendMode.dstIn,
         shaderCallback: (bounds) => const LinearGradient(
           begin: Alignment.topCenter,
@@ -320,8 +376,14 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             MediaQuery.sizeOf(context).height * .48,
           ),
           itemCount: lyrics.synced.length,
-          itemBuilder: (context, index) =>
-              _lyricLine(lyrics.synced[index], index, active),
+          itemBuilder: (context, index) => _lyricLine(
+            lyrics.synced[index],
+            index,
+            active,
+            position,
+            lyrics.synced,
+          ),
+        ),
         ),
       ),
     );
@@ -406,6 +468,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     widget.player.removeListener(_onPlayerChanged);
     _positionTicker.dispose();
     _activeLine.dispose();
+    _playbackPosition.dispose();
     _scroll.dispose();
     super.dispose();
   }
