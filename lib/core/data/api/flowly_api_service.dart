@@ -124,11 +124,9 @@ class FlowLyApiService {
     required String password,
   }) async {
     if (!isConfigured) throw const FlowLyApiException('FlowLy API is not configured');
-    try {
-      await flushEvents().timeout(const Duration(seconds: 5));
-    } catch (_) {
-      // Login can continue; unresolved guest events are discarded after success.
-    }
+    // Flush guest events before switching identities so the merge endpoint
+    // receives a complete listening history.
+    await flushEvents();
     final response = await http.post(
       _uri('/auth/login'),
       headers: const {'Accept': 'application/json'},
