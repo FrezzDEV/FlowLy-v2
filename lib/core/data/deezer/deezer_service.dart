@@ -115,6 +115,47 @@ class DeezerService {
     return _parseTrackList(body);
   }
 
+
+  Future<List<Map<String, dynamic>>> _fetchCatalogItems(
+    String directPath,
+    String apiPath,
+    Map<String, String> query,
+  ) async {
+    final body = await _fetchBody(directPath, apiPath, query);
+    final decoded = jsonDecode(body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const DeezerApiException('Invalid catalog search response');
+    }
+    return (decoded['data'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
+  Future<List<Map<String, dynamic>>> searchArtists(String query, {int limit = 25}) =>
+      _fetchCatalogItems('/search/artist', '/search/artist', {
+        'q': query.trim(), 'limit': '$limit',
+      });
+
+  Future<List<Map<String, dynamic>>> searchAlbums(String query, {int limit = 25}) =>
+      _fetchCatalogItems('/search/album', '/search/album', {
+        'q': query.trim(), 'limit': '$limit',
+      });
+
+  Future<List<DeezerTrackData>> fetchArtistTracks(int artistId, {int limit = 25}) async {
+    final body = await _fetchBody('/artist/$artistId/top', '/artist/$artistId/top', {
+      'limit': '$limit',
+    });
+    return _parseTrackList(body);
+  }
+
+  Future<List<DeezerTrackData>> fetchAlbumTracks(int albumId, {int limit = 50}) async {
+    final body = await _fetchBody('/album/$albumId/tracks', '/album/$albumId/tracks', {
+      'limit': '$limit',
+    });
+    return _parseTrackList(body);
+  }
+
   List<DeezerTrackData> _parseTrackList(String body) {
     final decoded = jsonDecode(body);
     if (decoded is! Map<String, dynamic>) {
