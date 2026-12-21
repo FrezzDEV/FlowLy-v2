@@ -79,6 +79,7 @@ class MusicPlaylist {
     Iterable<PlayerTrack> tracks = const <PlayerTrack>[],
     this.isSystem = false,
     this.coverPath,
+    this.isBookmarked = false,
   }) : tracks = List<PlayerTrack>.unmodifiable(tracks);
 
   final String id;
@@ -86,12 +87,14 @@ class MusicPlaylist {
   final List<PlayerTrack> tracks;
   final bool isSystem;
   final String? coverPath;
+  final bool isBookmarked;
 
   MusicPlaylist copyWith({
     String? name,
     Iterable<PlayerTrack>? tracks,
     String? coverPath,
     bool clearCoverPath = false,
+    bool? isBookmarked,
   }) =>
       MusicPlaylist(
         id: id,
@@ -99,6 +102,7 @@ class MusicPlaylist {
         tracks: tracks ?? this.tracks,
         isSystem: isSystem,
         coverPath: clearCoverPath ? null : (coverPath ?? this.coverPath),
+        isBookmarked: isBookmarked ?? this.isBookmarked,
       );
 }
 
@@ -418,6 +422,21 @@ class PlayerController extends ChangeNotifier {
   String? get playbackError => _playbackError;
   List<MusicPlaylist> get playlists =>
       List<MusicPlaylist>.unmodifiable(_playlists);
+
+  bool isPlaylistBookmarked(String playlistId) =>
+      playlistById(playlistId)?.isBookmarked ?? false;
+
+  Future<void> togglePlaylistBookmark(String playlistId) async {
+    final index = _playlists.indexWhere((playlist) => playlist.id == playlistId);
+    if (index < 0 || _playlists[index].isSystem) return;
+    final updated = [..._playlists];
+    updated[index] = updated[index].copyWith(
+      isBookmarked: !updated[index].isBookmarked,
+    );
+    _playlists = updated;
+    notifyListeners();
+    await _persistPlaylists();
+  }
   List<String> get recentSearchQueries =>
       List<String>.unmodifiable(_recentSearchQueries);
   List<PlayerTrack> get recentSearchTracks =>
@@ -803,6 +822,7 @@ class PlayerController extends ChangeNotifier {
                   id == favoritesPlaylistId ||
                   id == downloadsPlaylistId,
               coverPath: coverPath is String ? coverPath : null,
+              isBookmarked: item['isBookmarked'] == true,
             ));
           }
           _playlists = loaded;
@@ -995,6 +1015,7 @@ class PlayerController extends ChangeNotifier {
         'id': playlist.id,
         'name': playlist.name,
         'isSystem': playlist.isSystem,
+        'isBookmarked': playlist.isBookmarked,
         if (playlist.coverPath != null) 'coverPath': playlist.coverPath!,
         'tracks': playlist.tracks.map(_trackToJson).toList(),
       }).toList();
