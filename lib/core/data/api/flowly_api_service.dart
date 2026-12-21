@@ -20,6 +20,7 @@ class FlowLyApiService {
   static const _secureStorage = FlutterSecureStorage();
 
   final Map<int, Future<Map<String, dynamic>>> _similarRequests = {};
+  final Map<String, Future<String>> _streamIdRequests = {};
   final Map<int, DateTime> _similarFetchedAt = {};
   String? _accessToken;
   Future<void>? _authFuture;
@@ -543,22 +544,66 @@ class FlowLyApiService {
     if (!isConfigured) {
       throw StateError('FLOWLY_API_BASE_URL is not configured');
     }
-    final response = await http.get(_uri(
-      '/track/$deezerId/stream',
-      refresh ? {'refresh': 'true'} : null,
-    )).timeout(const Duration(seconds: 70));
-    if (response.statusCode != 200) {
+
+    // Playback and prefetch can request the same track at almost the same
+    // time. Share one in-flight lookup instead of sending duplicate requests.
+    final key = '$deezerId:${refresh ? 'refresh' : 'cached'}';
+    final pending = _streamIdRequests[key];
+    if (pending != null) return pending;
+
+    final request = _resolveYouTubeVideoIdWithRetry(deezerId, refresh: refresh);
+    _streamIdRequests[key] = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_streamIdRequests[key], request)) {
+        _streamIdRequests.remove(key);
+      }
+    }
+  }
+
+  Future<String> _resolveYouTubeVideoIdWithRetry(
+    int deezerId, {
+    required bool refresh,
+  }) async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final response = await http.get(_uri(
+        '/track/$deezerId/stream',
+        refresh ? {'refresh': 'true'} : null,
+      )).timeout(const Duration(seconds: 70));
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is! Map<String, dynamic>) {
+          throw const FlowLyApiException('Invalid stream-ID response');
+        }
+        final videoId = data['yt_video_id']?.toString();
+        if (videoId == null ||
+            !RegExp(r'^[A-Za-z0-9_-]{11}
+}
+
+class FlowLyApiException implements Exception {
+  const FlowLyApiException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+).hasMatch(videoId)) {
+          throw const FlowLyApiException('API did not return a valid yt_video_id');
+        }
+        return videoId;
+      }
+
+      final transient = response.statusCode == 502 ||
+          response.statusCode == 503 ||
+          response.statusCode == 504;
+      if (transient && attempt < 2) {
+        await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+        continue;
+      }
       throw FlowLyApiException('FlowLy API HTTP ${response.statusCode}');
     }
-    final data = jsonDecode(response.body);
-    if (data is! Map<String, dynamic>) {
-      throw const FlowLyApiException('Invalid stream-ID response');
-    }
-    final videoId = data['yt_video_id']?.toString();
-    if (videoId == null || !RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(videoId)) {
-      throw const FlowLyApiException('API did not return a valid yt_video_id');
-    }
-    return videoId;
+    throw const FlowLyApiException('Stream lookup failed after retries');
   }
 }
 
