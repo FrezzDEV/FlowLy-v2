@@ -1007,11 +1007,10 @@ class PlayerController extends ChangeNotifier {
     if (index < 0) return false;
     final playlist = _playlists[index];
     if (playlist.tracks.any((item) => _sameTrack(item, track))) return false;
-    final savedTrack = playlistId == favoritesPlaylistId
-        ? await _cacheTrackArtwork(track)
-        : track;
+    // Сначала меняем состояние (без await), чтобы «сердце» переключалось сразу
+    // и параллельные нажатия не затирали друг друга старым снимком плейлиста.
     final updated = [..._playlists];
-    updated[index] = playlist.copyWith(tracks: [...playlist.tracks, savedTrack]);
+    updated[index] = playlist.copyWith(tracks: [...playlist.tracks, track]);
     _playlists = updated;
     if (track.deezerId != null) {
       if (playlistId == favoritesPlaylistId) {
@@ -1029,7 +1028,24 @@ class PlayerController extends ChangeNotifier {
     if (playlistId == favoritesPlaylistId) _refreshRecommendations();
     notifyListeners();
     await _persistPlaylists();
+    if (playlistId == favoritesPlaylistId) await _attachFavoriteArtwork(track);
     return true;
+  }
+
+  Future<void> _attachFavoriteArtwork(PlayerTrack track) async {
+    final cached = await _cacheTrackArtwork(track);
+    if (identical(cached, track)) return;
+    final index = _playlists.indexWhere((p) => p.id == favoritesPlaylistId);
+    if (index < 0) return;
+    final tracks = [..._playlists[index].tracks];
+    final at = tracks.indexWhere((item) => _sameTrack(item, track));
+    if (at < 0) return; // лайк уже сняли, пока качалась обложка
+    tracks[at] = cached;
+    final updated = [..._playlists];
+    updated[index] = updated[index].copyWith(tracks: tracks);
+    _playlists = updated;
+    notifyListeners();
+    await _persistPlaylists();
   }
 
   Future<int> addTracksToPlaylist(

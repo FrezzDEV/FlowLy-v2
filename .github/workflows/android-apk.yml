@@ -119,13 +119,6 @@ jobs:
               for name in names:
                   make_icon(name, scale).save(folder / f"ic_flowly_{name}.png", optimize=True)
 
-          raw = root / "raw"
-          raw.mkdir(parents=True, exist_ok=True)
-          (raw / "keep.xml").write_text(
-              '<resources xmlns:tools="http://schemas.android.com/tools" '
-              'tools:keep="@drawable/ic_flowly_previous,@drawable/ic_flowly_pause,@drawable/ic_flowly_play,@drawable/ic_flowly_next,@drawable/ic_flowly_favorite,@drawable/ic_flowly_favorite_border" />\\n',
-              encoding="utf-8",
-          )
           PY
           cat > android/app/src/main/res/drawable/favorite_border.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -135,9 +128,11 @@ jobs:
                   android:strokeWidth="1.8" android:pathData="M16.5,3c-1.74,0 -3.41,0.81 -4.5,2.09C10.91,3.81 9.24,3 7.5,3 4.42,3 2,5.42 2,8.5c0,3.78 3.4,6.86 8.55,11.54L12,21.35l1.45,-1.32C18.6,15.36 22,12.28 22,8.5 22,5.42 19.58,3 16.5,3z" />
           </vector>
           EOF
+          # Ресурсы, которые Dart запрашивает по имени: shrinker их не видит.
+          mkdir -p android/app/src/main/res/raw
           cat > android/app/src/main/res/raw/keep.xml <<'EOF'
           <resources xmlns:tools="http://schemas.android.com/tools"
-              tools:keep="@drawable/favorite,@drawable/favorite_border" />
+              tools:keep="@drawable/ic_flowly_*,@drawable/ic_stat_flowly,@drawable/favorite*" />
           EOF
           cat > android/app/src/main/res/drawable/ic_stat_flowly.xml <<'EOF'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -442,6 +437,15 @@ jobs:
             echo "Gradle build failed (possibly a transient repository rate limit). Retrying in ${delay}s..."
             sleep "$delay"
           done
+      - name: Verify notification icons survived resource shrinking
+        shell: bash
+        run: |
+          aapt2="$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n 1)"
+          "$aapt2" dump resources build/app/outputs/flutter-apk/FlowLy.apk > resources.txt
+          for name in previous pause play next favorite favorite_border; do
+            grep -qE "drawable/ic_flowly_${name}$" resources.txt || { echo "::error::ic_flowly_${name} is missing from the APK"; exit 1; }
+          done
+          grep -qE "drawable/ic_stat_flowly$" resources.txt || { echo "::error::ic_stat_flowly is missing from the APK"; exit 1; }
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
