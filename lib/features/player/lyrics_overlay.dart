@@ -29,6 +29,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     with TickerProviderStateMixin {
   static const double _lineExtent = 112;
   static const Duration _lyricsLeadIn = Duration(milliseconds: 150);
+  static const int _fallbackSweepMaxMs = 7000;
 
   late final Ticker _positionTicker;
   final ScrollController _scroll = ScrollController();
@@ -223,8 +224,9 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
       // LRC содержит только тайминг начала каждой строки. Поэтому волна
       // проходит всю строку за интервал до следующего LRC-тimestamp, как в
       // эталонной реализации, а не обрывается через фиксированные 7 секунд.
-      final intervalMs = math.max(200, nextMs - startMs);
-      fill = ((effectiveMs - startMs) / intervalMs)
+      final intervalMs = (nextMs - startMs).clamp(200, 60000);
+      final durationMs = math.min(intervalMs, _fallbackSweepMaxMs);
+      fill = ((effectiveMs - startMs) / durationMs)
           .clamp(0.0, 1.0).toDouble();
     }
 
@@ -249,15 +251,41 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             child: LayoutBuilder(
               builder: (context, constraints) {
                 if (line.syllables.isNotEmpty) {
-                  final timedSpans = line.syllables.map((syllable) {
-                    final reached = position >= syllable.start;
-                    return TextSpan(
-                      text: syllable.text,
-                      style: TextStyle(
-                        color: reached ? Colors.white : const Color(0xFF777777),
-                      ),
+                  const syllableEdgeWidth = .12;
+                  final timedSpans = <TextSpan>[];
+                  for (final syllable in line.syllables) {
+                    final characters = syllable.text.runes.toList(growable: false);
+                    final durationMs = math.max(
+                      1,
+                      syllable.end.inMilliseconds - syllable.start.inMilliseconds,
                     );
-                  }).toList(growable: false);
+                    final progress = ((position.inMilliseconds -
+                                syllable.start.inMilliseconds) /
+                            durationMs)
+                        .clamp(0.0, 1.0)
+                        .toDouble();
+                    for (var characterIndex = 0;
+                        characterIndex < characters.length;
+                        characterIndex++) {
+                      final x = (characterIndex + 1) /
+                          math.max(1, characters.length);
+                      final linear = ((progress + syllableEdgeWidth - x) /
+                              syllableEdgeWidth)
+                          .clamp(0.0, 1.0)
+                          .toDouble();
+                      final reveal = linear * linear * (3 - 2 * linear);
+                      timedSpans.add(TextSpan(
+                        text: String.fromCharCode(characters[characterIndex]),
+                        style: TextStyle(
+                          color: Color.lerp(
+                            const Color(0xFF777777),
+                            Colors.white,
+                            reveal,
+                          ),
+                        ),
+                      ));
+                    }
+                  }
                   return Material(
                     color: Colors.transparent,
                     child: InkWell(
