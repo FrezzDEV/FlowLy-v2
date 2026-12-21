@@ -309,7 +309,7 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Войдите, чтобы использовать аккаунт FlowLy.',
+              'Рекомендации работают без регистрации. Аккаунт нужен для синхронизации истории между устройствами.',
               style: TextStyle(color: Color(0xFFB8BBC2)),
             ),
             const SizedBox(height: 28),
