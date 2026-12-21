@@ -477,6 +477,67 @@ class FlowLyApiService {
         .toList(growable: false);
   }
 
+
+  Future<Map<String, dynamic>> fetchDiscoveryPreferences() async {
+    await initializeAnonymous();
+    final response = await http.get(_uri('/me/discovery-preferences'), headers: _headers)
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Discovery preferences HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FlowLyApiException('Invalid discovery preferences response');
+    }
+    return decoded;
+  }
+
+  Future<void> saveDiscoveryPreferences({
+    required List<String> preferredArtists,
+    required List<String> excludedTags,
+  }) async {
+    await initializeAnonymous();
+    final response = await http.put(
+      _uri('/me/discovery-preferences'),
+      headers: {..._headers, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'preferred_artists': preferredArtists,
+        'excluded_tags': excludedTags,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Save discovery preferences HTTP ${response.statusCode}');
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> searchArtists(String query) async {
+    await initializeAnonymous();
+    final response = await http.get(
+      _uri('/artists/search', {'q': query, 'limit': '20'}),
+      headers: _headers,
+    ).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Artist search HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const FlowLyApiException('Invalid artist search response');
+    }
+    return (decoded['data'] as List).whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item)).toList();
+  }
+
+  Future<void> reportAiTrack(int deezerId, {String reason = 'suspected_ai', String? details}) async {
+    await initializeAnonymous();
+    final response = await http.post(
+      _uri('/tracks/$deezerId/report-ai'),
+      headers: {..._headers, 'Content-Type': 'application/json'},
+      body: jsonEncode({'reason': reason, 'details': details}),
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200:
+      throw FlowLyApiException('AI track report HTTP ${response.statusCode}');
+  }
+
   Future<String> resolveYouTubeVideoId(int deezerId, {bool refresh = false}) async {
     if (!isConfigured) {
       throw StateError('FLOWLY_API_BASE_URL is not configured');
