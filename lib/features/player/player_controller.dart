@@ -641,9 +641,9 @@ class PlayerController extends ChangeNotifier {
           deezerId,
           source: track.localAudioPath != null
               ? 'local_file'
-              : track.previewUrl != null
-                  ? 'deezer_preview'
-                  : 'newpipe',
+              : _isFullTrackSource
+                  ? 'newpipe'
+                  : 'deezer_preview',
         );
         await _loadGlobalPopularTracks();
         await _loadRemoteRecommendations();
