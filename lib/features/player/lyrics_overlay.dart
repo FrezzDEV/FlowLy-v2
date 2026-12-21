@@ -357,38 +357,12 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                     highlightColor: Colors.transparent,
                     child: SizedBox(
                       width: double.infinity,
-                      child: index == active
-                          ? ShaderMask(
-                              blendMode: BlendMode.srcIn,
-                              shaderCallback: (bounds) {
-                                const feather = .12;
-                                final p = fill.clamp(0.0, 1.0).toDouble();
-                                final stopEnd = (p + feather).clamp(0.0, 1.0).toDouble();
-                                return LinearGradient(
-                                  begin: Alignment.centerLeft,
-                                  end: Alignment.centerRight,
-                                  colors: const [
-                                    Colors.white,
-                                    Colors.white,
-                                    Color(0x52FFFFFF),
-                                    Color(0x52FFFFFF),
-                                  ],
-                                  stops: [0.0, p, stopEnd, 1.0],
-                                ).createShader(bounds);
-                              },
-                              child: Text.rich(
-                                TextSpan(children: spans),
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: baseStyle,
-                              ),
-                            )
-                          : Text.rich(
-                              TextSpan(children: spans),
-                              maxLines: 3,
-                              overflow: TextOverflow.ellipsis,
-                              style: baseStyle,
-                            ),
+                      child: Text.rich(
+                        TextSpan(children: spans),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: baseStyle,
+                      ),
                     ),
                   ),
                 );
