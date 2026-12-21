@@ -644,27 +644,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Align(
-            alignment: Alignment.centerRight,
-            child: PopupMenuButton<String>(
-              tooltip: 'Пожаловаться',
-              icon: const Icon(Icons.report_outlined, color: Colors.white70, size: 22),
-              color: const Color(0xFF24262B),
-              onSelected: (value) {
-                if (value == 'report_ai') {
-                  unawaited(_reportCurrentTrackAsAi());
-                }
-              },
-              itemBuilder: (_) => [
-                if (_track.playerTrack.deezerId != null)
-                  const PopupMenuItem(
-                    value: 'report_ai',
-                    child: Text('Пожаловаться: ИИ-трек'),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 2),
+          
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -727,6 +707,30 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                 ),
               ),
               const SizedBox(width: 8),
+              SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: PopupMenuButton<String>(
+                    tooltip: 'Пожаловаться',
+                    padding: EdgeInsets.zero,
+                    iconSize: 22,
+                    icon: const Icon(Icons.report_outlined, color: Colors.white70),
+                    color: const Color(0xFF24262B),
+                    onSelected: (value) {
+                      if (value == 'report_ai') unawaited(_reportCurrentTrackAsAi());
+                    },
+                    itemBuilder: (_) => [
+                      if (_track.playerTrack.deezerId != null)
+                        const PopupMenuItem(
+                          value: 'report_ai',
+                          child: Text('Пожаловаться: ИИ-трек'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
               _LikeAction(
                 liked: _likes[_track.id] ?? _isFavorite(_track),
                 pop: _popAnim,
@@ -845,59 +849,34 @@ class _BigPlayerContentState extends State<BigPlayerContent>
           ),
           const SizedBox(height: 10),
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Expanded(
-                child: TextButton.icon(
-                  onPressed: _player.cycleRepeatMode,
-                  style: TextButton.styleFrom(
-                    foregroundColor: _player.repeatMode == PlaybackRepeatMode.off
-                        ? Colors.white60
-                        : Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    overlayColor: Colors.transparent,
-                  ),
-                  icon: Icon(
-                    _player.repeatMode == PlaybackRepeatMode.one
-                        ? Icons.repeat_one_rounded
-                        : Icons.repeat_rounded,
-                    size: 19,
-                  ),
-                  label: Text(switch (_player.repeatMode) {
-                    PlaybackRepeatMode.off => 'Повтор выключен',
-                    PlaybackRepeatMode.one => 'Повтор трека',
-                    PlaybackRepeatMode.all => 'Повтор очереди',
-                  }),
+              IconButton(
+                tooltip: switch (_player.repeatMode) {
+                  PlaybackRepeatMode.off => 'Повтор выключен',
+                  PlaybackRepeatMode.one => 'Повтор трека',
+                  PlaybackRepeatMode.all => 'Повтор очереди',
+                },
+                onPressed: _player.cycleRepeatMode,
+                color: _player.repeatMode == PlaybackRepeatMode.off ? Colors.white60 : Colors.white,
+                icon: Icon(
+                  _player.repeatMode == PlaybackRepeatMode.one
+                      ? Icons.repeat_one_rounded
+                      : Icons.repeat_rounded,
                 ),
               ),
-              Expanded(
-                child: TextButton.icon(
-                  onPressed: _showQueue,
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    overlayColor: Colors.transparent,
-                  ),
-                  icon: const Icon(Icons.queue_music_rounded, size: 19),
-                  label: const Text('Очередь'),
-                ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onOpenLyrics,
+                child: const _LyricsLetterButton(),
+              ),
+              IconButton(
+                tooltip: 'Очередь',
+                onPressed: () => unawaited(_showQueue()),
+                color: Colors.white,
+                icon: const Icon(Icons.queue_music_rounded),
               ),
             ],
-          ),
-          const SizedBox(height: 2),
-          Semantics(
-            button: true,
-            label: 'Открыть текст песни',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onOpenLyrics,
-              child: const SizedBox(
-                width: double.infinity,
-                height: 64,
-                child: Center(
-                  child: _LyricsLetterButton(),
-                ),
-              ),
-            ),
           ),
         ],
       ),
