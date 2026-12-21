@@ -163,6 +163,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     playlist.name,
                     '${playlist.tracks.length} треков',
                     imagePath: playlist.coverPath,
+                    isBookmarked: playlist.isBookmarked,
                     useSkeletonWhenNoImage: false,
                     onTapAt: (position) =>
                         _openPlaylist(context, playlist.id, position),
@@ -304,6 +305,7 @@ class _LibraryRow extends StatelessWidget {
     this.imagePath,
     this.networkImageUrl,
     this.useSkeletonWhenNoImage = false,
+    this.isBookmarked = false,
   }) : assert(onTap != null || onTapAt != null);
 
   final IconData icon;
@@ -315,6 +317,7 @@ class _LibraryRow extends StatelessWidget {
   final String? imagePath;
   final String? networkImageUrl;
   final bool useSkeletonWhenNoImage;
+  final bool isBookmarked;
 
   @override
   Widget build(BuildContext context) {
@@ -379,7 +382,17 @@ class _LibraryRow extends StatelessWidget {
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white54),
         ),
-        trailing: const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isBookmarked)
+              const Padding(
+                padding: EdgeInsets.only(right: 8),
+                child: Icon(Icons.bookmark_rounded, color: Colors.white70, size: 18),
+              ),
+            const Icon(Icons.chevron_right_rounded, color: Colors.white38),
+          ],
+        ),
       ),
     );
   }
