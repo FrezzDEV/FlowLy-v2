@@ -206,6 +206,7 @@ class DeezerService {
     int limit = 50,
     Map<String, dynamic>? albumFallback,
   }) async {
+    final albumDetailsFuture = _fetchDirectBody('/album/$albumId');
     final tracksBody = await _fetchDirectBody(
       '/album/$albumId/tracks',
       {'limit': '$limit'},
@@ -219,7 +220,7 @@ class DeezerService {
     // endpoint failure never strips the artwork from all tracks in the album.
     var album = Map<String, dynamic>.from(albumFallback ?? const {});
     try {
-      final albumPayload = jsonDecode(await _fetchDirectBody('/album/$albumId'));
+      final albumPayload = jsonDecode(await albumDetailsFuture);
       if (albumPayload is Map<String, dynamic>) {
         album = {...album, ...albumPayload};
       }
