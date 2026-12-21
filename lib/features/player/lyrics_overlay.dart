@@ -148,7 +148,9 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     _lastScrolledLine = active;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
-      final contentTop = MediaQuery.paddingOf(context).top + 100;
+      // Scroll offsets are relative to the ListView's own content. Do not
+      // add the status-bar / overlay inset here: it is already outside the list.
+      const contentTop = 20.0;
       final target = contentTop +
           (active * _lineExtent) -
           (_scroll.position.viewportDimension * .35);
@@ -243,7 +245,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     );
   }
 
-  Widget _lyricsContent(double topInset) {
+  Widget _lyricsContent() {
     if (_loading) {
       return const Center(
         child: Column(
@@ -313,7 +315,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
           itemExtent: _lineExtent,
           padding: EdgeInsets.fromLTRB(
             24,
-            topInset + 100,
+            20,
             24,
             MediaQuery.sizeOf(context).height * .48,
           ),
@@ -377,7 +379,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
               ),
             ),
           ),
-          Positioned.fill(top: top + 70, child: _lyricsContent(top)),
+          Positioned.fill(top: top + 70, child: _lyricsContent()),
           Positioned(
             top: top + 10,
             left: 12,
