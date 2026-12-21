@@ -1162,7 +1162,14 @@ class PlayerController extends ChangeNotifier {
     _prefetchLyrics(track);
     _currentTrackTags = const <LastFmTag>[];
     _lastFmSimilarTracks = const <LastFmTrack>[];
-    if (!preserveQueue) {
+    if (preserveQueue) {
+      final selectedIndex = _playQueue.indexWhere(
+        (item) => _sameTrack(item, track),
+      );
+      _playQueue = selectedIndex < 0
+          ? [track]
+          : _playQueue.sublist(selectedIndex);
+    } else {
       // Start with only the selected track. Track-specific radio fills the
       // queue asynchronously; a global chart must never become autoplay.
       _playQueue = [track];
