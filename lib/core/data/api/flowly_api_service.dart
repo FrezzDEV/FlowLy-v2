@@ -534,8 +534,9 @@ class FlowLyApiService {
       headers: {..._headers, 'Content-Type': 'application/json'},
       body: jsonEncode({'reason': reason, 'details': details}),
     ).timeout(const Duration(seconds: 20));
-    if (response.statusCode != 200:
+    if (response.statusCode != 200) {
       throw FlowLyApiException('AI track report HTTP ${response.statusCode}');
+    }
   }
 
   Future<String> resolveYouTubeVideoId(int deezerId, {bool refresh = false}) async {
