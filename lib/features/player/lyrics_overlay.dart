@@ -271,7 +271,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                   final metricIndex = metrics.indexWhere((metric) =>
                     caret.dy >= metric.baseline - metric.ascent - 1 &&
                     caret.dy <= metric.baseline + metric.descent + 1);
-                  final metric = metricIndex >= 0 ? metrics[metricIndex] : metrics.firstOrNull;
+                  final metric = metricIndex >= 0 ? metrics[metricIndex] : (metrics.isNotEmpty ? metrics.first : null);
                   positions.add(metric == null || metric.width <= 0
                       ? 0
                       : (caret.dx / metric.width).clamp(0.0, 1.0).toDouble());
@@ -290,8 +290,13 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                   final x = positions.isEmpty ? 0.0 : positions[runeIndex];
                   final wave = math.sin((x * 2.4 - fill * 7.0) * math.pi) * .045;
                   final reached = index < active || (index == active && x <= fill + wave);
-                  final hiddenRange = hiddenRanges.where((range) =>
-                    runeIndex >= range.start && runeIndex < range.end).firstOrNull;
+                  ({int start, int end})? hiddenRange;
+                  for (final range in hiddenRanges) {
+                    if (runeIndex >= range.start && runeIndex < range.end) {
+                      hiddenRange = range;
+                      break;
+                    }
+                  }
                   final parentheticalRevealed = hiddenRange == null ||
                       index < active ||
                       (index == active && positions.isNotEmpty &&
