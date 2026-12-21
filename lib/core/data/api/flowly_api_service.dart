@@ -96,12 +96,6 @@ class FlowLyApiService {
     await initializeAnonymous();
   }
 
-  Future<void> restoreCachedToken() async {
-    if (!isConfigured || isAuthenticated) return;
-    final preferences = await SharedPreferences.getInstance();
-    _accessToken = await _secureStorage.read(key: _accessTokenKey);
-  }
-
   Future<void> upgradeAnonymous({
     required String email,
     required String username,
