@@ -518,6 +518,27 @@ class _BigPlayerContentState extends State<BigPlayerContent>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Align(
+            alignment: Alignment.centerRight,
+            child: PopupMenuButton<String>(
+              tooltip: 'Пожаловаться',
+              icon: const Icon(Icons.report_outlined, color: Colors.white70, size: 22),
+              color: const Color(0xFF24262B),
+              onSelected: (value) {
+                if (value == 'report_ai') {
+                  unawaited(_reportCurrentTrackAsAi());
+                }
+              },
+              itemBuilder: (_) => [
+                if (_track.playerTrack.deezerId != null)
+                  const PopupMenuItem(
+                    value: 'report_ai',
+                    child: Text('Пожаловаться: ИИ-трек'),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 2),
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -588,23 +609,6 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                     : const Duration(milliseconds: 200),
                 ink: ink,
                 onTap: _onLikeTap,
-              ),
-              PopupMenuButton<String>(
-                tooltip: 'Дополнительные действия',
-                icon: const Icon(Icons.more_horiz_rounded, color: Colors.white70),
-                color: const Color(0xFF24262B),
-                onSelected: (value) {
-                  if (value == 'report_ai') {
-                    unawaited(_reportCurrentTrackAsAi());
-                  }
-                },
-                itemBuilder: (_) => [
-                  if (_track.playerTrack.deezerId != null)
-                    const PopupMenuItem(
-                      value: 'report_ai',
-                      child: Text('Пожаловаться: ИИ-трек'),
-                    ),
-                ],
               ),
             ],
           ),
