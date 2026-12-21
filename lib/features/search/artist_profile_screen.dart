@@ -8,9 +8,18 @@ import '../player/player_controller.dart';
 enum _ArtistSection { tracks, albums, similar, about }
 
 class ArtistProfileScreen extends StatefulWidget {
-  const ArtistProfileScreen({super.key, required this.artist});
+  const ArtistProfileScreen({
+    super.key,
+    required this.artist,
+    required this.onOpenArtist,
+    required this.onOpenAlbum,
+    required this.onBack,
+  });
 
   final Map<String, dynamic> artist;
+  final ValueChanged<Map<String, dynamic>> onOpenArtist;
+  final ValueChanged<Map<String, dynamic>> onOpenAlbum;
+  final VoidCallback onBack;
 
   @override
   State<ArtistProfileScreen> createState() => _ArtistProfileScreenState();
@@ -134,7 +143,11 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
       subtitle: Text(item.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white54, fontSize: 12)),
-      trailing: Text('\${index + 1}', style: const TextStyle(color: Colors.white38, fontSize: 12)),
+      trailing: IconButton(
+        tooltip: 'Слушать трек',
+        onPressed: () => PlayerController.instance.playTrack(track),
+        icon: const Icon(Icons.play_arrow_rounded, color: Colors.white70),
+      ),
       onTap: () => PlayerController.instance.playTrack(track),
     );
   }
@@ -152,19 +165,23 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
       itemBuilder: (context, index) {
         final album = _albums[index];
         final cover = (album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? album['cover'] ?? '').toString();
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: SizedBox(width: double.infinity, child: cover.isEmpty
-                ? const ColoredBox(color: Color(0xFF252830), child: Icon(Icons.album_outlined))
-                : CachedNetworkImage(imageUrl: cover, fit: BoxFit.cover, memCacheWidth: 360)),
-          )),
-          const SizedBox(height: 7),
-          Text((album['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-          Text((album['release_date'] ?? 'Альбом').toString(), maxLines: 1,
-              style: const TextStyle(color: Colors.white54, fontSize: 11)),
-        ]);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => widget.onOpenAlbum(album),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(child: ClipRRect(
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(width: double.infinity, child: cover.isEmpty
+                  ? const ColoredBox(color: Color(0xFF252830), child: Icon(Icons.album_outlined))
+                  : CachedNetworkImage(imageUrl: cover, fit: BoxFit.cover, memCacheWidth: 360)),
+            )),
+            const SizedBox(height: 7),
+            Text((album['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+            Text((album['release_date'] ?? 'Альбом').toString(), maxLines: 1,
+                style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          ]),
+        );
       },
     );
   }
@@ -180,14 +197,18 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
         itemBuilder: (context, index) {
           final item = _similar[index];
           final picture = (item['picture_medium'] ?? item['picture'] ?? '').toString();
-          return SizedBox(width: 100, child: Column(children: [
-            ClipOval(child: picture.isEmpty
-                ? const SizedBox(width: 84, height: 84, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline)))
-                : CachedNetworkImage(imageUrl: picture, width: 84, height: 84, fit: BoxFit.cover)),
-            const SizedBox(height: 8),
-            Text((item['name'] ?? '').toString(), maxLines: 2, textAlign: TextAlign.center,
-                overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-          ]));
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.onOpenArtist(item),
+            child: SizedBox(width: 100, child: Column(children: [
+              ClipOval(child: picture.isEmpty
+                  ? const SizedBox(width: 84, height: 84, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline)))
+                  : CachedNetworkImage(imageUrl: picture, width: 84, height: 84, fit: BoxFit.cover)),
+              const SizedBox(height: 8),
+              Text((item['name'] ?? '').toString(), maxLines: 2, textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            ])),
+          );
         },
       ),
     );
@@ -226,6 +247,16 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
           SizedBox(
             height: 224,
             child: Stack(clipBehavior: Clip.none, children: [
+              Positioned(
+                left: 12,
+                top: 12,
+                child: IconButton(
+                  tooltip: 'Назад к поиску',
+                  onPressed: widget.onBack,
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+              ),
               Positioned.fill(child: bannerUrl.isEmpty
                   ? const ColoredBox(color: Color(0xFF24272D))
                   : ColorFiltered(
