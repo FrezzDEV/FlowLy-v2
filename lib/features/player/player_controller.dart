@@ -1420,6 +1420,16 @@ class PlayerController extends ChangeNotifier {
       (item) => _sameTrack(item, currentTrack),
     );
 
+    // Repeat-all wraps the existing queue immediately instead of requesting
+    // a fresh radio list when playback reaches its last item.
+    if (_repeatMode == PlaybackRepeatMode.all &&
+        currentIndex >= 0 &&
+        currentIndex + 1 >= _playQueue.length &&
+        _playQueue.isNotEmpty) {
+      await _playTrack(_playQueue.first, preserveQueue: true);
+      return;
+    }
+
     // The radio request starts in the background when a track is selected.
     // If the user skips before it finishes, wait for a fresh track-specific
     // radio result instead of silently doing nothing.
