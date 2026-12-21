@@ -299,9 +299,19 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                     caret.dy >= metric.baseline - metric.ascent - 1 &&
                     caret.dy <= metric.baseline + metric.descent + 1);
                   final metric = metricIndex >= 0 ? metrics[metricIndex] : (metrics.isNotEmpty ? metrics.first : null);
-                  positions.add(metric == null || metric.width <= 0
-                      ? 0
-                      : (caret.dx / metric.width).clamp(0.0, 1.0).toDouble());
+                  // Treat a wrapped lyric as one continuous reading line.
+                  // A horizontal shader over the whole Text widget paints the
+                  // same progress on every wrapped row, which makes several
+                  // rows turn white simultaneously.
+                  final visualLine = metricIndex < 0 ? 0 : metricIndex;
+                  final withinLine = metric == null || metric.width <= 0
+                      ? 0.0
+                      : (caret.dx / metric.width).clamp(0.0, 1.0).toDouble();
+                  positions.add(
+                    ((visualLine + withinLine) / math.max(1, metrics.length))
+                        .clamp(0.0, 1.0)
+                        .toDouble(),
+                  );
                 }
 
                 final hiddenRanges = <({int start, int end})>[];
