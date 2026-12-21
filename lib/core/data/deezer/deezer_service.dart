@@ -76,6 +76,49 @@ class DeezerService {
     return response.body;
   }
 
+  Future<String> _fetchDirectBody(String path, [Map<String, String> query = const {}]) async {
+    final response = await http
+        .get(_buildUri(_baseUrl, path, query))
+        .timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw DeezerApiException('Deezer HTTP ${response.statusCode}');
+    }
+    return response.body;
+  }
+
+  String _transliterateCyrillic(String value) {
+    const letters = <String, String>{
+      'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ё':'yo','ж':'zh',
+      'з':'z','и':'i','й':'y','к':'k','л':'l','м':'m','н':'n','о':'o',
+      'п':'p','р':'r','с':'s','т':'t','у':'u','ф':'f','х':'kh','ц':'ts',
+      'ч':'ch','ш':'sh','щ':'shch','ъ':'','ы':'y','ь':'','э':'e','ю':'yu','я':'ya',
+    };
+    final result = StringBuffer();
+    for (final rune in value.runes) {
+      final char = String.fromCharCode(rune);
+      result.write(letters[char.toLowerCase()] ?? char);
+    }
+    return result.toString();
+  }
+
+  List<String> _trackQueryVariants(String query) {
+    final clean = query.trim();
+    final variants = <String>[clean];
+    final separator = RegExp(r'\\s+[-–—]\\s+').firstMatch(clean);
+    if (separator != null) {
+      final artist = clean.substring(0, separator.start).trim();
+      final title = clean.substring(separator.end).trim();
+      final latinArtist = _transliterateCyrillic(artist);
+      if (latinArtist.toLowerCase() != artist.toLowerCase()) {
+        variants.add('$latinArtist $title');
+      }
+    } else {
+      final latin = _transliterateCyrillic(clean);
+      if (latin.toLowerCase() != clean.toLowerCase()) variants.add(latin);
+    }
+    return variants.toSet().toList(growable: false);
+  }
+
   Future<List<DeezerTrackData>> fetchChart({int limit = 40}) async {
     final body = await _fetchBody(
       '/chart/0/tracks',
@@ -107,12 +150,20 @@ class DeezerService {
   }) async {
     final cleanQuery = query.trim();
     if (cleanQuery.isEmpty) return const [];
-    final body = await _fetchBody(
-      '/search',
-      '/search',
-      {'q': cleanQuery, 'limit': '$limit', 'index': '$offset', 'provider': 'all'},
-    );
-    return _parseTrackList(body);
+    final combined = <DeezerTrackData>[];
+    final seen = <int>{};
+    for (final variant in _trackQueryVariants(cleanQuery)) {
+      final body = await _fetchBody(
+        '/search',
+        '/search',
+        {'q': variant, 'limit': '$limit', 'index': '$offset', 'provider': 'all'},
+      );
+      for (final track in _parseTrackList(body)) {
+        if (seen.add(track.id)) combined.add(track);
+      }
+      if (combined.length >= limit) break;
+    }
+    return combined.take(limit).toList(growable: false);
   }
 
 
@@ -121,7 +172,9 @@ class DeezerService {
     String apiPath,
     Map<String, String> query,
   ) async {
-    final body = await _fetchBody(directPath, apiPath, query);
+    // Artist and album search are not proxied by FlowLy-API; call Deezer
+    // directly instead of waiting for a guaranteed 404 from the backend.
+    final body = await _fetchDirectBody(directPath, query);
     final decoded = jsonDecode(body);
     if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
       throw const DeezerApiException('Invalid catalog search response');
@@ -143,17 +196,31 @@ class DeezerService {
       });
 
   Future<List<DeezerTrackData>> fetchArtistTracks(int artistId, {int limit = 25}) async {
-    final body = await _fetchBody('/artist/$artistId/top', '/artist/$artistId/top', {
+    final body = await _fetchDirectBody('/artist/$artistId/top', {
       'limit': '$limit',
     });
     return _parseTrackList(body);
   }
 
   Future<List<DeezerTrackData>> fetchAlbumTracks(int albumId, {int limit = 50}) async {
-    final body = await _fetchBody('/album/$albumId/tracks', '/album/$albumId/tracks', {
-      'limit': '$limit',
-    });
-    return _parseTrackList(body);
+    final responses = await Future.wait([
+      _fetchDirectBody('/album/$albumId/tracks', {'limit': '$limit'}),
+      _fetchDirectBody('/album/$albumId'),
+    ]);
+    final tracksPayload = jsonDecode(responses[0]);
+    final albumPayload = jsonDecode(responses[1]);
+    if (tracksPayload is! Map<String, dynamic> || tracksPayload['data'] is! List) {
+      throw const DeezerApiException('Invalid album track response');
+    }
+    final album = albumPayload is Map<String, dynamic>
+        ? Map<String, dynamic>.from(albumPayload)
+        : <String, dynamic>{};
+    final rows = (tracksPayload['data'] as List).whereType<Map>().map((raw) {
+      final track = Map<String, dynamic>.from(raw);
+      track['album'] = album;
+      return track;
+    }).toList(growable: false);
+    return _parseTrackList(jsonEncode({'data': rows}));
   }
 
   List<DeezerTrackData> _parseTrackList(String body) {
