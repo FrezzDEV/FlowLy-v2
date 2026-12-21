@@ -294,6 +294,16 @@ class PlayerController extends ChangeNotifier {
       if (state.playing) _isResolvingTrack = false;
       _isPlaying = state.playing;
       if (state.processingState == ProcessingState.completed) {
+        final completedTrack = _currentTrack;
+        final completedDuration = currentPlaybackDuration.inMilliseconds;
+        if (completedTrack.deezerId != null) {
+          unawaited(FlowLyApiService.instance.recordEvent(
+            deezerId: completedTrack.deezerId!,
+            eventType: 'complete',
+            playedMs: completedDuration,
+            durationMs: completedDuration,
+          ));
+        }
         // Keep the media service active while immediately advancing the queue.
         _isResolvingTrack = _hasNextQueuedTrack();
         _isPlaying = false;
@@ -629,6 +639,7 @@ class PlayerController extends ChangeNotifier {
       try {
         await FlowLyApiService.instance.recordPlay(deezerId);
         await _loadGlobalPopularTracks();
+        await _loadRemoteRecommendations();
       } catch (_) {
         // Local playback must never depend on analytics availability.
       }
@@ -774,6 +785,7 @@ class PlayerController extends ChangeNotifier {
     // favorites are ready before the UI starts, even with no network.
     unawaited(_loadCatalog());
     unawaited(_loadGlobalPopularTracks());
+    unawaited(_initializeRecommendationBackend());
   }
 
   Future<void> _loadCatalog() async {
@@ -1107,17 +1119,28 @@ class PlayerController extends ChangeNotifier {
     if (id == null) return;
     final request = ++_radioRequest;
     try {
-      final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
-      if (request != _radioRequest || related.isEmpty || !_sameTrack(_currentTrack, track)) return;
-      final mapped = related.asMap().entries.map((entry) {
-        final affinity = related.isEmpty
-            ? 0.0
-            : (1 - entry.key / related.length).clamp(0.0, 1.0).toDouble();
-        return _fromDeezer(
-          entry.value,
-          recommendationAffinity: affinity,
-        );
-      }).toList(growable: false);
+      List<PlayerTrack> mapped = <PlayerTrack>[];
+      if (FlowLyApiService.instance.isConfigured) {
+        try {
+          final remote = await FlowLyApiService.instance.fetchRadio(id, limit: 25);
+          mapped = remote.asMap().entries.map((entry) =>
+            _fromApiTrack(entry.value, recommendationAffinity:
+              (1 - entry.key / remote.length).clamp(0.0, 1.0).toDouble())
+          ).whereType<PlayerTrack>().toList(growable: false);
+        } catch (_) {
+          // Deezer radio remains the fallback if the API is sleeping.
+        }
+      }
+      if (mapped.isEmpty) {
+        final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
+        mapped = related.asMap().entries.map((entry) {
+          final affinity = related.isEmpty
+              ? 0.0
+              : (1 - entry.key / related.length).clamp(0.0, 1.0).toDouble();
+          return _fromDeezer(entry.value, recommendationAffinity: affinity);
+        }).toList(growable: false);
+      }
+      if (request != _radioRequest || mapped.isEmpty || !_sameTrack(_currentTrack, track)) return;
       final seen = <String>{
         for (final item in _recommendationCandidates)
           item.deezerId?.toString() ??
@@ -1190,6 +1213,83 @@ class PlayerController extends ChangeNotifier {
     albumTrackCount: item.albumTrackCount,
     recommendationAffinity: recommendationAffinity,
   );
+
+  PlayerTrack? _fromApiTrack(
+    Map<String, dynamic> item, {
+    double recommendationAffinity = 0,
+  }) {
+    final artist = item['artist'] is Map
+        ? item['artist'] as Map
+        : const <String, dynamic>{};
+    final album = item['album'] is Map
+        ? item['album'] as Map
+        : const <String, dynamic>{};
+    final id = item['id'];
+    final title = (item['title'] ?? '').toString().trim();
+    final artistName = (artist['name'] ?? '').toString().trim();
+    if (id is! num || title.isEmpty || artistName.isEmpty) return null;
+    final duration = item['duration'];
+    final cover = (album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? '').toString();
+    final artistImage = (artist['picture_xl'] ?? artist['picture_big'] ?? '').toString();
+    final preview = (item['preview'] ?? '').toString();
+    return PlayerTrack(
+      title: title,
+      artist: artistName,
+      album: (album['title'] ?? '').toString(),
+      color: const Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(seconds: duration is num ? duration.toInt() : 0),
+      imageUrl: cover.isEmpty ? null : cover,
+      previewUrl: preview.isEmpty ? null : preview,
+      deezerId: id.toInt(),
+      deezerLink: item['link']?.toString(),
+      artistImageUrl: artistImage.isEmpty ? null : artistImage,
+      deezerArtistId: artist['id'] is num ? (artist['id'] as num).toInt() : null,
+      deezerAlbumId: album['id'] is num ? (album['id'] as num).toInt() : null,
+      albumTrackCount: album['nb_tracks'] is num ? (album['nb_tracks'] as num).toInt() : null,
+      recommendationAffinity: recommendationAffinity,
+    );
+  }
+
+  Future<void> _initializeRecommendationBackend() async {
+    if (!FlowLyApiService.instance.isConfigured) return;
+    try {
+      await FlowLyApiService.instance.initializeAnonymous();
+      await FlowLyApiService.instance.flushEvents();
+      await _loadRemoteRecommendations();
+    } catch (_) {
+      // Local recommendations remain available while the backend is offline.
+    }
+  }
+
+  Future<void> _loadRemoteRecommendations() async {
+    if (!FlowLyApiService.instance.isConfigured) return;
+    try {
+      final rows = await FlowLyApiService.instance.fetchRecommendationFeed(limit: 40);
+      if (rows.isEmpty) return;
+      final mapped = rows.asMap().entries.map((entry) =>
+        _fromApiTrack(entry.value, recommendationAffinity:
+          (1 - entry.key / rows.length).clamp(0.0, 1.0).toDouble())
+      ).whereType<PlayerTrack>().toList(growable: false);
+      if (mapped.isEmpty) return;
+      final seen = <String>{
+        for (final item in _recommendationCandidates)
+          item.deezerId?.toString() ?? '${item.title.toLowerCase()}|${item.artist.toLowerCase()}',
+      };
+      for (final item in mapped) {
+        final key = item.deezerId?.toString() ?? '${item.title.toLowerCase()}|${item.artist.toLowerCase()}';
+        if (seen.add(key)) _recommendationCandidates.insert(0, item);
+      }
+      if (_recommendationCandidates.length > 120) {
+        _recommendationCandidates.removeRange(120, _recommendationCandidates.length);
+      }
+      _refreshRecommendations();
+      notifyListeners();
+      unawaited(_cacheRecommendationCandidates());
+    } catch (_) {
+      // Preserve cached/local recommendations if the API cannot be reached.
+    }
+  }
 
   bool _hasNextQueuedTrack() {
     if (_playQueue.isEmpty) return false;
@@ -1736,10 +1836,18 @@ class PlayerController extends ChangeNotifier {
   }
 
   void toggleFavorite() {
-    if (isFavorite) {
+    final trackId = _currentTrack.deezerId;
+    final wasFavorite = isFavorite;
+    if (wasFavorite) {
       unawaited(removeTrackFromPlaylist(favoritesPlaylistId, _currentTrack));
     } else {
       unawaited(addTrackToPlaylist(favoritesPlaylistId, _currentTrack));
+    }
+    if (trackId != null) {
+      unawaited(FlowLyApiService.instance.recordEvent(
+        deezerId: trackId,
+        eventType: wasFavorite ? 'unlike' : 'like',
+      ));
     }
   }
 
@@ -1756,10 +1864,28 @@ class PlayerController extends ChangeNotifier {
   }
 
   void next() {
+    final track = _currentTrack;
+    if (track.deezerId != null) {
+      unawaited(FlowLyApiService.instance.recordEvent(
+        deezerId: track.deezerId!,
+        eventType: 'skip',
+        playedMs: position.inMilliseconds,
+        durationMs: currentPlaybackDuration.inMilliseconds,
+      ));
+    }
     unawaited(_playNextFromQueue());
   }
 
   void previous() {
+    final track = _currentTrack;
+    if (track.deezerId != null) {
+      unawaited(FlowLyApiService.instance.recordEvent(
+        deezerId: track.deezerId!,
+        eventType: 'skip',
+        playedMs: position.inMilliseconds,
+        durationMs: currentPlaybackDuration.inMilliseconds,
+      ));
+    }
     final queue = _playQueue.isNotEmpty ? _playQueue : catalog;
     if (queue.isEmpty) return;
     final index = queue.indexWhere((item) => _sameTrack(item, _currentTrack));
