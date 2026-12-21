@@ -443,6 +443,9 @@ void main() {
   });
 
   testWidgets('creating a playlist from the full player menu saves the track', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
     final player = PlayerController.instance;
     await tester.pumpWidget(const FlowLyApp());
 
@@ -453,7 +456,7 @@ void main() {
     await pumpPlayerUi(tester);
     unawaited(draggablePlayerKey.currentState?.open());
     await pumpPlayerUi(tester);
-    await tester.tap(find.byTooltip('Дополнительные действия'));
+    await tester.tap(find.byKey(const ValueKey('player_save_track_to_playlist')));
     await pumpPlayerUi(tester);
 
     expect(find.text('Создать новый плейлист'), findsOneWidget);
@@ -489,6 +492,9 @@ void main() {
   });
 
   testWidgets('playlist picker stays open and toggles track membership', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
     final player = PlayerController.instance;
     await tester.pumpWidget(const FlowLyApp());
     unawaited(draggablePlayerKey.currentState?.close());
@@ -499,7 +505,7 @@ void main() {
     );
     unawaited(draggablePlayerKey.currentState?.open());
     await pumpPlayerUi(tester);
-    await tester.tap(find.byTooltip('Дополнительные действия'));
+    await tester.tap(find.byKey(const ValueKey('player_save_track_to_playlist')));
     await pumpPlayerUi(tester);
 
     expect(find.text('Сохранить в плейлист'), findsOneWidget);
