@@ -104,7 +104,7 @@ class DeezerService {
   List<String> _trackQueryVariants(String query) {
     final clean = query.trim();
     final variants = <String>[clean];
-    final separator = RegExp(r'\\s+[-–—]\\s+').firstMatch(clean);
+    final separator = RegExp(r'\s+[-–—]\s+').firstMatch(clean);
     if (separator != null) {
       final artist = clean.substring(0, separator.start).trim();
       final title = clean.substring(separator.end).trim();
