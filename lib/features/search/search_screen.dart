@@ -714,6 +714,76 @@ class _SearchScreenState extends State<SearchScreen> {
                       child: Text('Ничего не найдено', style: TextStyle(color: Colors.white60)),
                     ),
                   )
+                else if (_openedArtist != null)
+                  Expanded(
+                    child: GridView.builder(
+                      controller: _resultsScrollController,
+                      padding: const EdgeInsets.only(bottom: 24),
+                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 3,
+                        crossAxisSpacing: 12,
+                        mainAxisSpacing: 18,
+                        childAspectRatio: 0.68,
+                      ),
+                      // Deezer's /artist/{id}/top endpoint returns tracks in
+                      // popularity order. Keep that order in the three-column grid:
+                      // 1/4/7 in column one, 2/5/8 in column two, 3/6/9 in column three.
+                      itemCount: _results.length,
+                      itemBuilder: (context, index) {
+                        final track = _toPlayerTrack(_results[index]);
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () async {
+                            await _player.playTrack(track);
+                          },
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              AspectRatio(
+                                aspectRatio: 1,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(9),
+                                  child: track.imageUrl == null
+                                      ? const ColoredBox(
+                                          color: Color(0xFF252830),
+                                          child: Icon(Icons.music_note_rounded, color: Colors.white54),
+                                        )
+                                      : CachedNetworkImage(
+                                          imageUrl: track.imageUrl!,
+                                          width: double.infinity,
+                                          memCacheWidth: 240,
+                                          fit: BoxFit.cover,
+                                          placeholder: (_, __) => const ColoredBox(
+                                            color: Color(0xFF252830),
+                                            child: Icon(Icons.music_note_rounded, color: Colors.white54),
+                                          ),
+                                          errorWidget: (_, __, ___) => const ColoredBox(
+                                            color: Color(0xFF252830),
+                                            child: Icon(Icons.music_note_rounded, color: Colors.white54),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                              const SizedBox(height: 7),
+                              Text(
+                                track.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                track.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 10, color: Colors.white54),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  )
                 else
                   Expanded(
                     child: ListView.separated(
