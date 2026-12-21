@@ -251,6 +251,15 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Внешний вид'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Язык'),
+      240,
+      scrollable: find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await pumpUi(tester);
     expect(find.text('Язык'), findsOneWidget);
     expect(find.text('Карандаш'), findsNothing);
     expect(find.text('Поделиться профилем'), findsNothing);
