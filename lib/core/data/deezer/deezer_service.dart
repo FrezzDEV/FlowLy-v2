@@ -52,7 +52,7 @@ class DeezerService {
       try {
         final response = await http
             .get(_buildUri('$configuredBase/api/v1', apiPath, query))
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 25));
         if (response.statusCode == 200) {
           final decoded = jsonDecode(response.body);
           if (decoded is Map<String, dynamic> &&
