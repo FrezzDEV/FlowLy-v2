@@ -67,7 +67,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     if (_busyAlbums.contains(album.id)) return;
     setState(() => _busyAlbums.add(album.id));
     try {
-      final saved = await _player.isAlbumSaved(album.id)
+      final saved = _player.isAlbumSaved(album.id)
           ? await _player.toggleSavedAlbum(albumId: album.id, title: album.title, tracks: const [])
           : await _player.toggleSavedAlbum(albumId: album.id, title: album.title, tracks: await _albumTracks(album));
       if (!mounted) return;
