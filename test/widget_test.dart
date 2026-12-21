@@ -283,7 +283,7 @@ void main() {
 
     expect(player.currentTrack.title, track.title);
     expect(player.isPlaying, isFalse);
-    expect(player.playbackError, contains('preview'));
+    expect(player.playbackError, contains('полный аудиопоток'));
   });
 
   testWidgets('profile accent defaults to white', (tester) async {
@@ -299,7 +299,7 @@ void main() {
 
     expect(player.isPlaying, isFalse);
     expect(player.progress, 0);
-    expect(player.playbackError, contains('preview'));
+    expect(player.playbackError, contains('полный аудиопоток'));
 
     await tester.pump(const Duration(seconds: 2));
     expect(player.progress, 0);
