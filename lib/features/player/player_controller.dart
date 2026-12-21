@@ -66,10 +66,9 @@ class PlayerTrack {
     recommendationAffinity: recommendationAffinity,
   );
 
-  Duration get playbackDuration =>
-      previewUrl != null && previewUrl!.isNotEmpty
-          ? const Duration(seconds: 30)
-          : duration;
+  // Deezer preview URLs are metadata only. Playback duration always
+  // reflects the complete catalog track, never the 30-second preview limit.
+  Duration get playbackDuration => duration;
 }
 
 class MusicPlaylist {
@@ -416,9 +415,10 @@ class PlayerController extends ChangeNotifier {
         (track) => _sameTrack(track, _currentTrack),
       ) ?? false;
   double get progress => _progress;
-  Duration get currentPlaybackDuration => _hasAudioSource && _audioPlayer.duration != null
-      ? _audioPlayer.duration!
-      : (_isFullTrackSource ? _currentTrack.duration : _currentTrack.playbackDuration);
+  Duration get currentPlaybackDuration =>
+      _hasAudioSource && _audioPlayer.duration != null
+          ? _audioPlayer.duration!
+          : _currentTrack.duration;
   String? get playbackError => _playbackError;
   List<MusicPlaylist> get playlists =>
       List<MusicPlaylist>.unmodifiable(_playlists);
@@ -1243,7 +1243,7 @@ class PlayerController extends ChangeNotifier {
       unawaited(_loadTrackRecommendations(track));
     }
     unawaited(_loadLastFmMetadata(track));
-    await _startPreview(track);
+    await _startTrackPlayback(track);
   }
 
   Future<void> _loadTrackRecommendations(PlayerTrack track) async {
@@ -1834,7 +1834,7 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> _startPreview(PlayerTrack track) async {
+  Future<void> _startTrackPlayback(PlayerTrack track) async {
     if (!_isResolvingTrack) {
       _isResolvingTrack = true;
       notifyListeners();
@@ -1906,17 +1906,27 @@ class PlayerController extends ChangeNotifier {
         if (request != _audioRequest) return;
         _streamResolvedAt = DateTime.now();
         fullTrack = true;
-      } catch (_) {
+      } catch (error) {
         if (request != _audioRequest) return;
-        // Keep the short Deezer preview as a fallback if API or extraction is unavailable.
+        // Never silently downgrade a full-track request to Deezer's 30-second
+        // preview. Surface the source error instead of cutting the song short.
+        _playbackError = 'Не удалось получить полный аудиопоток: $error';
+        _isResolvingTrack = false;
+        _isPlaying = false;
+        _hasAudioSource = false;
+        _isFullTrackSource = false;
+        notifyListeners();
+        return;
       }
     }
 
-    url ??= track.previewUrl;
     if (url == null || url.isEmpty) {
-      _playbackError = 'Для этого трека Deezer не предоставил preview и не удалось получить аудиопоток.';
+      _playbackError =
+          'Не удалось получить полный аудиопоток для этого трека.';
       _isResolvingTrack = false;
       _isPlaying = false;
+      _hasAudioSource = false;
+      _isFullTrackSource = false;
       notifyListeners();
       return;
     }
@@ -2025,7 +2035,7 @@ class PlayerController extends ChangeNotifier {
           _currentTrack.localAudioPath == null &&
           _streamResolvedAt != null &&
           DateTime.now().difference(_streamResolvedAt!) > const Duration(hours: 5)) {
-        await _startPreview(_currentTrack);
+        await _startTrackPlayback(_currentTrack);
         return;
       }
       if (_hasAudioSource) {
@@ -2045,7 +2055,7 @@ class PlayerController extends ChangeNotifier {
         });
         return;
       }
-      await _startPreview(_currentTrack);
+      await _startTrackPlayback(_currentTrack);
     } catch (error) {
       _isResolvingTrack = false;
       _playbackError = error.toString();
