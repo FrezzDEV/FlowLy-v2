@@ -327,7 +327,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
             child: Row(children: [
               _sectionButton('Треки', _ArtistSection.tracks),
               _sectionButton('Альбомы', _ArtistSection.albums),
-              _sectionButton('Похожие артисты', _ArtistSection.similar),
+              _sectionButton('Похожие исполнители', _ArtistSection.similar),
               _sectionButton('Об исполнителе', _ArtistSection.about),
             ]),
           )),
