@@ -1237,7 +1237,11 @@ class PlayerController extends ChangeNotifier {
     await _recordRecentlyPlayed(track);
     if (request != _audioRequest) return;
     // Queue discovery must not wait for potentially slow stream resolution.
-    unawaited(_loadTrackRecommendations(track));
+    // When the user selects an item already in the queue, preserve its remaining
+    // items; only fetch a new radio seed when that queue has been exhausted.
+    if (!preserveQueue || _playQueue.length <= 1) {
+      unawaited(_loadTrackRecommendations(track));
+    }
     unawaited(_loadLastFmMetadata(track));
     await _startPreview(track);
   }
