@@ -215,45 +215,28 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     List<LyricsLine> lines,
   ) {
     final distance = active < 0 ? 2 : (index - active).abs();
-    final opacity = distance == 0
-        ? 1.0
-        : distance == 1
-            ? .66
-            : distance == 2
-                ? .46
-                : .28;
+    final opacity = distance == 0 ? 1.0 : distance == 1 ? .66 : distance == 2 ? .46 : .28;
     final scale = distance == 0 ? 1.025 : distance == 1 ? .99 : .96;
     final delay = math.min(index, 12) * .018;
-    final entrance =
-        ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
-
-    // The active line fills left-to-right between its timestamp and the
-    // next lyric timestamp. Finished lines remain white; upcoming stay gray.
+    final entrance = ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
     var fill = index < active ? 1.0 : 0.0;
     if (index == active) {
-      final start = line.time.inMilliseconds;
-      final end = index + 1 < lines.length
+      final startMs = line.time.inMilliseconds;
+      final endMs = index + 1 < lines.length
           ? lines[index + 1].time.inMilliseconds
           : widget.player.currentTrack.duration.inMilliseconds;
-      fill = ((position.inMilliseconds - start) / math.max(1, end - start))
-          .clamp(0.0, 1.0)
-          .toDouble();
+      fill = ((position.inMilliseconds - startMs) / math.max(1, endMs - startMs))
+          .clamp(0.0, 1.0).toDouble();
     }
 
-    // Hide ad-libs/backing vocals in parentheses until their line starts.
-    final revealParentheses = index <= active;
-    final parts = line.text.split(RegExp(r'(\([^)]*\))'));
-    final spans = <TextSpan>[];
-    for (final part in parts) {
-      if (part.isEmpty) continue;
-      final parenthetical = part.startsWith('(') && part.endsWith(')');
-      spans.add(TextSpan(
-        text: part,
-        style: parenthetical && !revealParentheses
-            ? const TextStyle(color: Colors.transparent)
-            : null,
-      ));
-    }
+    final baseStyle = TextStyle(
+      color: Colors.white,
+      fontSize: distance == 0 ? 25 : 22,
+      height: 1.22,
+      fontWeight: distance == 0 ? FontWeight.w700 : FontWeight.w600,
+    );
+    final totalDuration = math.max(1, widget.player.currentTrack.duration.inMilliseconds);
+    final seekFraction = (line.time.inMilliseconds / totalDuration).clamp(0.0, 1.0).toDouble();
 
     return Opacity(
       opacity: opacity * entrance,
@@ -264,34 +247,81 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
           alignment: Alignment.centerLeft,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ShaderMask(
-                blendMode: BlendMode.srcIn,
-                shaderCallback: (bounds) => LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: const [
-                    Colors.white,
-                    Colors.white,
-                    Color(0xFF777777),
-                    Color(0xFF777777),
-                  ],
-                  stops: [0, fill, fill, 1],
-                ).createShader(bounds),
-                child: Text.rich(
-                  TextSpan(children: spans),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final plain = line.text;
+                final painter = TextPainter(
+                  text: TextSpan(text: plain, style: baseStyle),
+                  textDirection: Directionality.of(context),
                   maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: distance == 0 ? 25 : 22,
-                    height: 1.22,
-                    fontWeight:
-                        distance == 0 ? FontWeight.w700 : FontWeight.w600,
+                )..layout(maxWidth: constraints.maxWidth);
+                final metrics = painter.computeLineMetrics();
+                final runeOffsets = <int>[];
+                var offset = 0;
+                for (final rune in plain.runes) {
+                  runeOffsets.add(offset);
+                  offset += String.fromCharCode(rune).length;
+                }
+                final positions = <double>[];
+                for (final runeOffset in runeOffsets) {
+                  final caret = painter.getOffsetForCaret(
+                    TextPosition(offset: runeOffset),
+                    Rect.zero,
+                  );
+                  final metricIndex = metrics.indexWhere((metric) =>
+                    caret.dy >= metric.baseline - metric.ascent - 1 &&
+                    caret.dy <= metric.baseline + metric.descent + 1);
+                  final metric = metricIndex >= 0 ? metrics[metricIndex] : metrics.firstOrNull;
+                  positions.add(metric == null || metric.width <= 0
+                      ? 0
+                      : (caret.dx / metric.width).clamp(0.0, 1.0).toDouble());
+                }
+
+                final hiddenRanges = <({int start, int end})>[];
+                for (final match in RegExp(r'\\([^)]*\\)').allMatches(plain)) {
+                  final startRune = plain.substring(0, match.start).runes.length;
+                  final endRune = plain.substring(0, match.end).runes.length;
+                  hiddenRanges.add((start: startRune, end: endRune));
+                }
+                final spans = <TextSpan>[];
+                var runeIndex = 0;
+                for (final rune in plain.runes) {
+                  final character = String.fromCharCode(rune);
+                  final x = positions.isEmpty ? 0.0 : positions[runeIndex];
+                  final wave = math.sin((x * 2.4 - fill * 7.0) * math.pi) * .045;
+                  final reached = index < active || (index == active && x <= fill + wave);
+                  final hiddenRange = hiddenRanges.where((range) =>
+                    runeIndex >= range.start && runeIndex < range.end).firstOrNull;
+                  final parentheticalRevealed = hiddenRange == null ||
+                      index < active ||
+                      (index == active && positions.isNotEmpty &&
+                        positions[hiddenRange.end - 1] <= fill + wave);
+                  final color = reached ? Colors.white : const Color(0xFF777777);
+                  spans.add(TextSpan(
+                    text: parentheticalRevealed ? character : '',
+                    style: TextStyle(color: color),
+                  ));
+                  runeIndex++;
+                }
+
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => widget.player.seek(seekFraction),
+                    splashColor: Colors.white10,
+                    highlightColor: Colors.transparent,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text.rich(
+                        TextSpan(children: spans),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: baseStyle,
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ),
         ),
