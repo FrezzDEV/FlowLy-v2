@@ -541,8 +541,8 @@ void main() {
     await tester.pumpWidget(const FlowLyApp());
     await pumpUi(tester);
 
-    // Tap the album art edge rather than the title or transport buttons.
-    await tester.tapAt(const Offset(20, 500));
+    // Tap the mini-player surface itself, independent of test viewport size.
+    await tester.tap(find.byKey(const ValueKey('draggable_player_surface')));
     await pumpPlayerUi(tester);
 
     expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
