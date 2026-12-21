@@ -1236,29 +1236,65 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
     await _recordRecentlyPlayed(track);
     if (request != _audioRequest) return;
-    await _startPreview(track);
+    // Queue discovery must not wait for potentially slow stream resolution.
     unawaited(_loadTrackRecommendations(track));
     unawaited(_loadLastFmMetadata(track));
+    await _startPreview(track);
   }
 
   Future<void> _loadTrackRecommendations(PlayerTrack track) async {
     final id = track.deezerId;
     if (id == null) return;
     final request = ++_radioRequest;
-    try {
-      List<PlayerTrack> mapped = <PlayerTrack>[];
-      if (FlowLyApiService.instance.isConfigured) {
-        try {
-          final remote = await FlowLyApiService.instance.fetchRadio(id, limit: 25);
-          mapped = remote.asMap().entries.map((entry) =>
-            _fromApiTrack(entry.value, recommendationAffinity:
-              (1 - entry.key / remote.length).clamp(0.0, 1.0).toDouble())
-          ).whereType<PlayerTrack>().toList(growable: false);
-        } catch (_) {
-          // Deezer radio remains the fallback if the API is sleeping.
+    var mapped = <PlayerTrack>[];
+    var seededFromSimilarArtist = false;
+
+    // Seed autoplay and discovery with the first Deezer related artist.
+    final artistId = track.deezerArtistId;
+    if (artistId != null) {
+      try {
+        final similarArtists = await DeezerService.instance
+            .fetchRelatedArtists(artistId, limit: 12)
+            .timeout(const Duration(seconds: 12));
+        if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+        Map<String, dynamic>? firstSimilarArtist;
+        for (final artist in similarArtists) {
+          if (artist['id'] is num) {
+            firstSimilarArtist = artist;
+            break;
+          }
         }
+        final similarArtistId = firstSimilarArtist?['id'];
+        if (similarArtistId is num) {
+          final topTracks = await DeezerService.instance
+              .fetchArtistTracks(similarArtistId.toInt(), limit: 50)
+              .timeout(const Duration(seconds: 12));
+          if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+          mapped = topTracks.asMap().entries.map((entry) {
+            final affinity = (1 - entry.key / topTracks.length)
+                .clamp(0.0, 1.0).toDouble();
+            return _fromDeezer(entry.value, recommendationAffinity: affinity);
+          }).toList(growable: false);
+          seededFromSimilarArtist = mapped.isNotEmpty;
+        }
+      } catch (_) {
+        // Fall back to provider radio if the related-artist catalog is unavailable.
       }
-      if (mapped.isEmpty) {
+    }
+
+    if (mapped.isEmpty && FlowLyApiService.instance.isConfigured) {
+      try {
+        final remote = await FlowLyApiService.instance.fetchRadio(id, limit: 25);
+        mapped = remote.asMap().entries.map((entry) =>
+          _fromApiTrack(entry.value, recommendationAffinity:
+            (1 - entry.key / remote.length).clamp(0.0, 1.0).toDouble())
+        ).whereType<PlayerTrack>().toList(growable: false);
+      } catch (_) {
+        // Deezer track radio remains the fallback.
+      }
+    }
+    if (mapped.isEmpty) {
+      try {
         final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
         mapped = related.asMap().entries.map((entry) {
           final affinity = related.isEmpty
@@ -1266,52 +1302,64 @@ class PlayerController extends ChangeNotifier {
               : (1 - entry.key / related.length).clamp(0.0, 1.0).toDouble();
           return _fromDeezer(entry.value, recommendationAffinity: affinity);
         }).toList(growable: false);
+      } catch (_) {
+        // Keep the current track playable if every recommendation source fails.
       }
-      if (request != _radioRequest || mapped.isEmpty || !_sameTrack(_currentTrack, track)) return;
-      final recentlyHeard = _recentlyPlayed.map(_trackKey).toSet();
-      mapped = mapped.where((item) =>
-          !_sameTrack(item, track) &&
-          !recentlyHeard.contains(_trackKey(item))).toList(growable: false);
-      if (mapped.isEmpty) return;
+    }
 
-      final seen = <String>{
+    if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+    final recentlyHeard = _recentlyPlayed.map(_trackKey).toSet();
+    mapped = mapped.where((item) =>
+        !_sameTrack(item, track) &&
+        !recentlyHeard.contains(_trackKey(item))).toList(growable: false);
+
+    // If all tracks from the first similar artist were already heard, try
+    // track-specific radio instead of leaving a one-item queue.
+    if (mapped.isEmpty && seededFromSimilarArtist) {
+      try {
+        final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
+        if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+        mapped = related.where((item) => item.id != id).map(_fromDeezer).where(
+          (item) => !recentlyHeard.contains(_trackKey(item)),
+        ).toList(growable: false);
+        seededFromSimilarArtist = false;
+      } catch (_) {}
+    }
+    if (mapped.isEmpty) return;
+
+    final seen = <String>{};
+    final unique = <PlayerTrack>[];
+    for (final item in mapped) {
+      final key = item.deezerId?.toString() ??
+          '${item.title.toLowerCase()}|${item.artist.toLowerCase()}';
+      if (seen.add(key)) unique.add(item);
+    }
+    if (unique.isEmpty) return;
+
+    if (seededFromSimilarArtist) {
+      // Keep Home recommendations aligned with the first similar artist.
+      _recommendationCandidates
+        ..clear()
+        ..addAll(unique.take(120));
+    } else {
+      final candidateKeys = <String>{
         for (final item in _recommendationCandidates)
           item.deezerId?.toString() ??
               '${item.title.toLowerCase()}|${item.artist.toLowerCase()}',
       };
-      for (final item in mapped) {
+      for (final item in unique) {
         final key = item.deezerId?.toString() ??
             '${item.title.toLowerCase()}|${item.artist.toLowerCase()}';
-        if (seen.add(key)) {
-          _recommendationCandidates.add(item);
-        }
-      }
-      if (_recommendationCandidates.length > 120) {
-        _recommendationCandidates.removeRange(
-          0,
-          _recommendationCandidates.length - 120,
-        );
-      }
-      final queueSeen = <String>{};
-      _playQueue = [
-        track,
-        ...mapped.where((item) =>
-            !_sameTrack(item, track) &&
-            queueSeen.add(item.deezerId?.toString() ??
-                '${item.title}|${item.artist}')),
-      ];
-      if (_playQueue.length > 1) _prefetchLyrics(_playQueue[1]);
-      _refreshRecommendations();
-      notifyListeners();
-      unawaited(_cacheRecommendationCandidates());
-      unawaited(_prefetchNextTrack());
-    } catch (_) {
-      // Do not fall back to the global chart. An empty radio queue is safer
-      // than presenting unrelated chart hits as personalized autoplay.
-      if (_sameTrack(_currentTrack, track) && _playQueue.isEmpty) {
-        _playQueue = [track];
+        if (candidateKeys.add(key)) _recommendationCandidates.add(item);
       }
     }
+
+    _playQueue = [track, ...unique];
+    if (_playQueue.length > 1) _prefetchLyrics(_playQueue[1]);
+    _refreshRecommendations();
+    notifyListeners();
+    unawaited(_cacheRecommendationCandidates());
+    unawaited(_prefetchNextTrack());
   }
 
   Future<void> _loadLastFmMetadata(PlayerTrack track) async {
