@@ -194,6 +194,21 @@ class DeezerService {
         'q': query.trim(), 'limit': '$limit',
       });
 
+  Future<Map<String, dynamic>> fetchArtistDetails(int artistId) async {
+    final body = await _fetchDirectBody('/artist/$artistId');
+    final decoded = jsonDecode(body);
+    if (decoded is! Map<String, dynamic> || decoded['error'] != null) {
+      throw const DeezerApiException('Invalid artist response');
+    }
+    return decoded;
+  }
+
+  Future<List<Map<String, dynamic>>> fetchArtistAlbums(int artistId, {int limit = 50}) =>
+      _fetchCatalogItems('/artist/$artistId/albums', {'limit': '$limit'});
+
+  Future<List<Map<String, dynamic>>> fetchRelatedArtists(int artistId, {int limit = 12}) =>
+      _fetchCatalogItems('/artist/$artistId/related', {'limit': '$limit'});
+
   Future<List<DeezerTrackData>> fetchArtistTracks(int artistId, {int limit = 25}) async {
     final body = await _fetchDirectBody('/artist/$artistId/top', {
       'limit': '$limit',
