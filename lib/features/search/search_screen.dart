@@ -205,7 +205,7 @@ class _SearchScreenState extends State<SearchScreen> {
     });
     try {
       final tracks = await DeezerService.instance
-          .fetchAlbumTracks(id.toInt())
+          .fetchAlbumTracks(id.toInt(), albumFallback: album)
           .timeout(const Duration(seconds: 16));
       if (!mounted || requestId != _request) return;
       setState(() { _results = tracks; _loading = false; });
