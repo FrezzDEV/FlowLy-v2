@@ -173,7 +173,11 @@ class FlowLyApiService {
       pending.removeRange(0, pending.length - 500);
     }
     await preferences.setString(_pendingEventsKey, jsonEncode(pending));
-    await flushEvents();
+    try {
+      await flushEvents();
+    } catch (_) {
+      // Keep the event persisted; a later startup or playback event retries it.
+    }
   }
 
   List<Map<String, dynamic>> _readPendingEvents(String? raw) {
@@ -205,11 +209,16 @@ class FlowLyApiService {
     var pending = _readPendingEvents(preferences.getString(_pendingEventsKey));
     while (pending.isNotEmpty) {
       final batch = pending.take(100).toList(growable: false);
-      final response = await http.post(
-        _uri('/events/batch'),
-        headers: {..._headers, 'Content-Type': 'application/json'},
-        body: jsonEncode({'events': batch}),
-      ).timeout(const Duration(seconds: 15));
+      http.Response response;
+      try {
+        response = await http.post(
+          _uri('/events/batch'),
+          headers: {..._headers, 'Content-Type': 'application/json'},
+          body: jsonEncode({'events': batch}),
+        ).timeout(const Duration(seconds: 15));
+      } catch (_) {
+        return;
+      }
       if (response.statusCode != 200) return;
       final result = jsonDecode(response.body);
       if (result is! Map<String, dynamic>) return;
