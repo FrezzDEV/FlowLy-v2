@@ -815,9 +815,7 @@ class PlayerController extends ChangeNotifier {
         deezerAlbumId: item.albumId,
         albumTrackCount: item.albumTrackCount,
       )).toList(growable: false);
-      if (_playQueue.isEmpty) {
-        _playQueue = List<PlayerTrack>.from(catalog);
-      }
+      // The global chart is a discovery source, never an autoplay queue.
       _refreshRecommendations();
       notifyListeners();
     } catch (_) {
@@ -1140,7 +1138,13 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
-  Future<void> playTrack(PlayerTrack track) async {
+  Future<void> playTrack(PlayerTrack track) =>
+      _playTrack(track, preserveQueue: false);
+
+  Future<void> _playTrack(
+    PlayerTrack track, {
+    required bool preserveQueue,
+  }) async {
     if (_sameTrack(track, _currentTrack)) {
       await togglePlay();
       return;
@@ -1158,13 +1162,10 @@ class PlayerController extends ChangeNotifier {
     _prefetchLyrics(track);
     _currentTrackTags = const <LastFmTag>[];
     _lastFmSimilarTracks = const <LastFmTrack>[];
-    final index = catalog.indexWhere((item) => _sameTrack(item, track));
-    if (index >= 0) {
-      if (_playQueue.isEmpty || !_playQueue.any((item) => _sameTrack(item, track))) {
-        _playQueue = [track, ...catalog.where((item) => !_sameTrack(item, track))];
-      }
-    } else {
-      _playQueue = [track, ...catalog.where((item) => !_sameTrack(item, track))];
+    if (!preserveQueue) {
+      // Start with only the selected track. Track-specific radio fills the
+      // queue asynchronously; a global chart must never become autoplay.
+      _playQueue = [track];
     }
     _progress = 0;
     _isPlaying = false;
@@ -1206,6 +1207,12 @@ class PlayerController extends ChangeNotifier {
         }).toList(growable: false);
       }
       if (request != _radioRequest || mapped.isEmpty || !_sameTrack(_currentTrack, track)) return;
+      final recentlyHeard = _recentlyPlayed.map(_trackKey).toSet();
+      mapped = mapped.where((item) =>
+          !_sameTrack(item, track) &&
+          !recentlyHeard.contains(_trackKey(item))).toList(growable: false);
+      if (mapped.isEmpty) return;
+
       final seen = <String>{
         for (final item in _recommendationCandidates)
           item.deezerId?.toString() ??
@@ -1214,7 +1221,7 @@ class PlayerController extends ChangeNotifier {
       for (final item in mapped) {
         final key = item.deezerId?.toString() ??
             '${item.title.toLowerCase()}|${item.artist.toLowerCase()}';
-        if (!_sameTrack(item, track) && seen.add(key)) {
+        if (seen.add(key)) {
           _recommendationCandidates.add(item);
         }
       }
@@ -1238,7 +1245,11 @@ class PlayerController extends ChangeNotifier {
       unawaited(_cacheRecommendationCandidates());
       unawaited(_prefetchNextTrack());
     } catch (_) {
-      // Keep the chart queue as a fallback when Deezer Radio is unavailable.
+      // Do not fall back to the global chart. An empty radio queue is safer
+      // than presenting unrelated chart hits as personalized autoplay.
+      if (_sameTrack(_currentTrack, track) && _playQueue.isEmpty) {
+        _playQueue = [track];
+      }
     }
   }
 
@@ -1367,13 +1378,16 @@ class PlayerController extends ChangeNotifier {
     final currentIndex = _playQueue.indexWhere(
       (item) => _sameTrack(item, _currentTrack),
     );
-    final nextIndex = currentIndex < 0 ? 0 : currentIndex + 1;
+    // Never restart from index zero when the current track is absent from a
+    // stale queue snapshot.
+    if (currentIndex < 0) return;
+    final nextIndex = currentIndex + 1;
     if (nextIndex >= _playQueue.length) {
       _progress = 1;
       notifyListeners();
       return;
     }
-    await playTrack(_playQueue[nextIndex]);
+    await _playTrack(_playQueue[nextIndex], preserveQueue: true);
   }
 
   String? _takePrefetchedAudioFile(PlayerTrack track) {
