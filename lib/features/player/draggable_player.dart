@@ -39,6 +39,9 @@ class DraggableViewState extends State<DraggableView>
   late final AnimationController _lyricsProgress;
   bool _lyricsGestureActive = false;
   bool _lyricsOpen = false;
+  bool _playerClosing = false;
+  bool _dragStarted = false;
+  bool _dragUsesLyrics = false;
   final PlayerController _player = PlayerController.instance;
 
   bool get isOpen => _progress.value > 0.5;
@@ -77,12 +80,14 @@ class DraggableViewState extends State<DraggableView>
 
   Future<void> open() async {
     if (!mounted || _lyricsProgress.value > 0.01) return;
+    _playerClosing = false;
     widget.onOpenStateChanged?.call(true);
     await _animateController(_progress, 1);
   }
 
   Future<void> close() async {
     if (!mounted || _lyricsProgress.value > 0.01) return;
+    _playerClosing = true;
     await _animateController(
       _progress,
       0,
@@ -128,8 +133,12 @@ class DraggableViewState extends State<DraggableView>
 
   void _onDragUpdate(DragUpdateDetails details) {
     final delta = details.primaryDelta ?? 0;
-    if (_lyricsProgress.value > 0 ||
-        (_progress.value > .5 && delta < 0)) {
+    if (!_dragStarted) {
+      _dragStarted = true;
+      _dragUsesLyrics = _lyricsProgress.value > 0.01 ||
+          (!_playerClosing && _progress.value > .5 && delta < 0);
+    }
+    if (_dragUsesLyrics) {
       _updateLyricsDrag(delta);
       return;
     }
@@ -141,7 +150,10 @@ class DraggableViewState extends State<DraggableView>
   }
 
   Future<void> _onDragEnd(DragEndDetails details) async {
-    if (_lyricsGestureActive) {
+    final usesLyrics = _dragUsesLyrics;
+    _dragStarted = false;
+    _dragUsesLyrics = false;
+    if (usesLyrics || _lyricsGestureActive) {
       await _endLyricsDrag(details.primaryVelocity ?? 0);
       return;
     }
