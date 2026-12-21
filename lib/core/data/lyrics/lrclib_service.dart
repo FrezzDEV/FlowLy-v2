@@ -56,6 +56,25 @@ class LrclibService {
       ? 'deezer:$deezerId'
       : '${title.trim().toLowerCase()}|${artist.trim().toLowerCase()}|${album.trim().toLowerCase()}|${duration.inSeconds}';
 
+
+  Future<List<Map<String, dynamic>>> search(String query, {int limit = 20}) async {
+    final clean = query.trim();
+    if (clean.isEmpty) return const [];
+    final uri = Uri.https('lrclib.net', '/api/search', {'q': clean});
+    final response = await http.get(uri, headers: {
+      'User-Agent': 'FlowLy/0.1.0 (https://github.com/FrezzDEV/FlowLy-v2)',
+    }).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw Exception('LRCLIB search HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! List) return const [];
+    return decoded.whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .take(limit)
+        .toList(growable: false);
+  }
+
   Future<TrackLyrics?> fetch({
     int? deezerId,
     required String title,
