@@ -2,6 +2,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/firebase/flowly_firebase.dart';
+import '../../core/data/api/flowly_api_service.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key});
@@ -36,7 +37,7 @@ class _AuthScreenState extends State<AuthScreen> {
       case 'invalid-email':
         return 'Некорректный адрес электронной почты.';
       case 'weak-password':
-        return 'Пароль слишком простой. Используйте не менее 6 символов.';
+        return 'Пароль слишком простой. Используйте не менее 8 символов.';
       case 'user-not-found':
       case 'wrong-password':
       case 'invalid-credential':
@@ -52,6 +53,17 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
+  String _apiUsername(String email) {
+    final raw = email.split('@').first.toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_.-]'), '_');
+    final base = raw.length >= 2 ? raw : 'flowly_user';
+    final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+    final suffixPart = suffix.substring(suffix.length - 6);
+    final prefixLength = 32 - suffixPart.length - 1;
+    final prefix = base.substring(0, base.length < prefixLength ? base.length : prefixLength);
+    return '${prefix}_${suffixPart}';
+  }
+
   Future<void> _submit(FirebaseAuth auth) async {
     if (!_formKey.currentState!.validate()) return;
     setState(() {
@@ -59,27 +71,61 @@ class _AuthScreenState extends State<AuthScreen> {
       _error = null;
       _notice = null;
     });
+    final email = _email.text.trim();
+    final password = _password.text;
     try {
       if (_register) {
         final credential = await auth.createUserWithEmailAndPassword(
-          email: _email.text.trim(),
-          password: _password.text,
+          email: email,
+          password: password,
         );
         final displayName = _name.text.trim();
         if (displayName.isNotEmpty) {
           await credential.user?.updateDisplayName(displayName);
         }
+        var notice = 'Аккаунт создан.';
         try {
           await credential.user?.sendEmailVerification();
-          _notice = 'Аккаунт создан. Ссылка для подтверждения отправлена на почту.';
+          notice = 'Аккаунт создан. Ссылка для подтверждения отправлена на почту.';
         } catch (_) {
-          _notice = 'Аккаунт создан. Подтверждение почты можно отправить позже.';
+          notice = 'Аккаунт создан. Подтверждение почты можно отправить позже.';
         }
+        if (FlowLyApiService.instance.isConfigured) {
+          try {
+            await FlowLyApiService.instance.upgradeAnonymous(
+              email: email,
+              username: _apiUsername(email),
+              password: password,
+            );
+            notice = '$notice История прослушивания привязана к аккаунту FlowLy.';
+          } catch (error) {
+            notice = '$notice Не удалось привязать историю рекомендаций: $error';
+          }
+        }
+        _notice = notice;
       } else {
         await auth.signInWithEmailAndPassword(
-          email: _email.text.trim(),
-          password: _password.text,
+          email: email,
+          password: password,
         );
+        if (FlowLyApiService.instance.isConfigured) {
+          try {
+            await FlowLyApiService.instance.login(email: email, password: password);
+            _notice = 'История рекомендаций синхронизирована с аккаунтом.';
+          } catch (_) {
+            // Older Firebase accounts may not yet exist in FlowLy API.
+            try {
+              await FlowLyApiService.instance.upgradeAnonymous(
+                email: email,
+                username: _apiUsername(email),
+                password: password,
+              );
+              _notice = 'Гостевая история привязана к аккаунту FlowLy.';
+            } catch (error) {
+              _notice = 'Вход выполнен, но синхронизация рекомендаций не подключилась: $error';
+            }
+          }
+        }
       }
     } on FirebaseAuthException catch (error) {
       _error = _authError(error);
@@ -87,6 +133,24 @@ class _AuthScreenState extends State<AuthScreen> {
       _error = 'Не удалось связаться с Firebase. Попробуйте ещё раз.';
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _signOut(FirebaseAuth auth) async {
+    setState(() => _busy = true);
+    try {
+      await FlowLyApiService.instance.resetToAnonymous();
+    } catch (_) {
+      // Firebase sign-out must remain possible if the recommendation API is down.
+    }
+    try {
+      await auth.signOut();
+    } finally {
+      if (mounted) setState(() {
+        _busy = false;
+        _notice = null;
+        _error = null;
+      });
     }
   }
 
@@ -205,6 +269,14 @@ class _AuthScreenState extends State<AuthScreen> {
             textAlign: TextAlign.center,
             style: const TextStyle(color: Color(0xFFB8BBC2)),
           ),
+          if (_notice != null) ...[
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(_notice!, textAlign: TextAlign.center,
+                  style: const TextStyle(color: Color(0xFFB8BBC2), fontSize: 12)),
+            ),
+          ],
           if (user.email != null) ...[
             const SizedBox(height: 5),
             Text(
@@ -219,7 +291,7 @@ class _AuthScreenState extends State<AuthScreen> {
           SizedBox(
             width: double.infinity,
             child: OutlinedButton(
-              onPressed: _busy ? null : () => auth.signOut(),
+              onPressed: _busy ? null : () => _signOut(auth),
               child: const Text('Выйти из аккаунта'),
             ),
           ),
@@ -237,7 +309,7 @@ class _AuthScreenState extends State<AuthScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Войдите, чтобы использовать аккаунт FlowLy.',
+              'Рекомендации работают без регистрации. Аккаунт нужен для синхронизации истории между устройствами.',
               style: TextStyle(color: Color(0xFFB8BBC2)),
             ),
             const SizedBox(height: 28),
@@ -268,8 +340,9 @@ class _AuthScreenState extends State<AuthScreen> {
               controller: _password,
               obscureText: _obscurePassword,
               validator: (value) {
-                if ((value ?? '').length < 6) {
-                  return 'Минимум 6 символов';
+                final minimumLength = _register ? 8 : 6;
+                if ((value ?? '').length < minimumLength) {
+                  return 'Минимум $minimumLength символов';
                 }
                 return null;
               },

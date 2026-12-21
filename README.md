@@ -1,6 +1,6 @@
 # FlowLy
 
-Flutter mobile UI prototype for the FlowLy music app. The current phase is intentionally UI-only: catalogue, playback, mixes, profile data and search results are demonstration content. No external music provider, backend, or remote API is connected.
+Flutter music app with local playback, provider-based catalog discovery and optional FlowLy API integration. When `FLOWLY_API_BASE_URL` is configured, the app creates an anonymous device profile, synchronizes listening events and loads personalized recommendations. Registration is optional.
 
 ## Requirements
 - Flutter stable (Dart 3.3+)
@@ -25,6 +25,18 @@ Artifact: `build/app/outputs/flutter-apk/FlowLy.apk`.
 - **Latest preview build:** [Download FlowLy.apk](https://github.com/FrezzDEV/FlowLy-v2/releases/download/preview/FlowLy.apk)
 
 The feature-branch workflow publishes the APK as a direct release asset, so you do not need to download the ZIP-wrapped Actions artifact. Every build uses the GitHub Actions run number as Android's version code, allowing a newer APK to replace an installed older build.
+
+## Personalized recommendations
+
+- First launch creates a stable anonymous profile; no email or password is required.
+- Optional Firebase registration upgrades the same API guest profile, preserving its listening events. Existing account sign-ins authenticate against FlowLy API; sign-out rotates back to a fresh guest profile.
+- Device ID is stored locally and the device secret / bearer token use encrypted platform storage.
+- Playback, completion, skip, repeat, like, unlike and custom-playlist events are queued locally and batch-synced when the API is available.
+- The existing Home "Для тебя" section consumes server-ranked candidates while preserving local ranking and cached candidates as an offline fallback.
+- Per-track radio prefers the FlowLy API and falls back to Deezer Radio.
+- The API receives metadata identifiers and listening signals only; audio is still resolved and played on Android.
+
+Backend endpoints and setup are documented in the [FlowLy-API repository](https://github.com/FrezzDEV/FlowLy-API).
 
 ## GitHub Actions
 Workflow `.github/workflows/android-apk.yml` runs on pushes, pull requests and manual dispatch. It resolves dependencies, runs static analysis and widget tests, builds a release APK and uploads it as the `FlowLy-release-apk` artifact. Open the Actions run and download the artifact.
