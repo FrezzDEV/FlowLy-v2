@@ -29,7 +29,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     with TickerProviderStateMixin {
   static const double _lineExtent = 112;
   static const Duration _lyricsLeadIn = Duration(milliseconds: 150);
-  static const int _fallbackSweepMaxMs = 7000;
 
   late final Ticker _positionTicker;
   final ScrollController _scroll = ScrollController();
@@ -221,9 +220,11 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
           ? lines[index + 1].time.inMilliseconds
           : widget.player.currentTrack.duration.inMilliseconds;
       final effectiveMs = position.inMilliseconds + _lyricsLeadIn.inMilliseconds;
-      final intervalMs = (nextMs - startMs).clamp(200, 60000);
-      final durationMs = math.min(intervalMs, _fallbackSweepMaxMs);
-      fill = ((effectiveMs - startMs) / durationMs)
+      // LRC содержит только тайминг начала каждой строки. Поэтому волна
+      // проходит всю строку за интервал до следующего LRC-тimestamp, как в
+      // эталонной реализации, а не обрывается через фиксированные 7 секунд.
+      final intervalMs = math.max(200, nextMs - startMs);
+      fill = ((effectiveMs - startMs) / intervalMs)
           .clamp(0.0, 1.0).toDouble();
     }
 
@@ -325,7 +326,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                 for (final rune in plain.runes) {
                   final character = String.fromCharCode(rune);
                   final x = positions.isEmpty ? 0.0 : positions[runeIndex];
-                  final wave = math.sin((x * 2.4 - fill * 7.0) * math.pi) * .045;
                   ({int start, int end})? hiddenRange;
                   for (final range in hiddenRanges) {
                     if (runeIndex >= range.start && runeIndex < range.end) {
@@ -336,10 +336,10 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                   final parentheticalRevealed = hiddenRange == null ||
                       index < active ||
                       (index == active && positions.isNotEmpty &&
-                        positions[hiddenRange.end - 1] <= fill + wave);
+                        positions[hiddenRange.end - 1] <= fill);
                   final reached = index < active ||
                       (index == active && positions.isNotEmpty &&
-                          positions[runeIndex] <= fill + wave);
+                          positions[runeIndex] <= fill);
                   spans.add(TextSpan(
                     text: parentheticalRevealed ? character : '',
                     style: TextStyle(
