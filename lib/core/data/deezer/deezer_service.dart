@@ -169,7 +169,6 @@ class DeezerService {
 
   Future<List<Map<String, dynamic>>> _fetchCatalogItems(
     String directPath,
-    String apiPath,
     Map<String, String> query,
   ) async {
     // Artist and album search are not proxied by FlowLy-API; call Deezer
@@ -186,12 +185,12 @@ class DeezerService {
   }
 
   Future<List<Map<String, dynamic>>> searchArtists(String query, {int limit = 25}) =>
-      _fetchCatalogItems('/search/artist', '/search/artist', {
+      _fetchCatalogItems('/search/artist', {
         'q': query.trim(), 'limit': '$limit',
       });
 
   Future<List<Map<String, dynamic>>> searchAlbums(String query, {int limit = 25}) =>
-      _fetchCatalogItems('/search/album', '/search/album', {
+      _fetchCatalogItems('/search/album', {
         'q': query.trim(), 'limit': '$limit',
       });
 
