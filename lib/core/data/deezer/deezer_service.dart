@@ -201,19 +201,32 @@ class DeezerService {
     return _parseTrackList(body);
   }
 
-  Future<List<DeezerTrackData>> fetchAlbumTracks(int albumId, {int limit = 50}) async {
-    final responses = await Future.wait([
-      _fetchDirectBody('/album/$albumId/tracks', {'limit': '$limit'}),
-      _fetchDirectBody('/album/$albumId'),
-    ]);
-    final tracksPayload = jsonDecode(responses[0]);
-    final albumPayload = jsonDecode(responses[1]);
+  Future<List<DeezerTrackData>> fetchAlbumTracks(
+    int albumId, {
+    int limit = 50,
+    Map<String, dynamic>? albumFallback,
+  }) async {
+    final tracksBody = await _fetchDirectBody(
+      '/album/$albumId/tracks',
+      {'limit': '$limit'},
+    );
+    final tracksPayload = jsonDecode(tracksBody);
     if (tracksPayload is! Map<String, dynamic> || tracksPayload['data'] is! List) {
       throw const DeezerApiException('Invalid album track response');
     }
-    final album = albumPayload is Map<String, dynamic>
-        ? Map<String, dynamic>.from(albumPayload)
-        : <String, dynamic>{};
+
+    // Keep the search-result metadata as a fallback so a temporary album-detail
+    // endpoint failure never strips the artwork from all tracks in the album.
+    var album = Map<String, dynamic>.from(albumFallback ?? const {});
+    try {
+      final albumPayload = jsonDecode(await _fetchDirectBody('/album/$albumId'));
+      if (albumPayload is Map<String, dynamic>) {
+        album = {...album, ...albumPayload};
+      }
+    } catch (_) {
+      if (album.isEmpty) rethrow;
+    }
+
     final rows = (tracksPayload['data'] as List).whereType<Map>().map((raw) {
       final track = Map<String, dynamic>.from(raw);
       track['album'] = album;
