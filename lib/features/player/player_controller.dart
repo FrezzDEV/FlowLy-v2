@@ -998,7 +998,14 @@ class PlayerController extends ChangeNotifier {
     final updated = [..._playlists];
     updated[index] = playlist.copyWith(tracks: [...playlist.tracks, savedTrack]);
     _playlists = updated;
-    if (playlistId == favoritesPlaylistId) _refreshRecommendations();
+    if (playlistId == favoritesPlaylistId) {
+      _refreshRecommendations();
+    } else if (playlistId != downloadsPlaylistId && track.deezerId != null) {
+      unawaited(FlowLyApiService.instance.recordEvent(
+        deezerId: track.deezerId!,
+        eventType: 'playlist_add',
+      ));
+    }
     notifyListeners();
     await _persistPlaylists();
     return true;
@@ -1817,6 +1824,12 @@ class PlayerController extends ChangeNotifier {
       }
       if (_hasAudioSource) {
         if (_audioPlayer.playerState.processingState == ProcessingState.completed) {
+          if (_currentTrack.deezerId != null) {
+            unawaited(FlowLyApiService.instance.recordEvent(
+              deezerId: _currentTrack.deezerId!,
+              eventType: 'repeat',
+            ));
+          }
           await _audioPlayer.seek(Duration.zero);
         }
         _audioPlayer.play().catchError((Object error) {
