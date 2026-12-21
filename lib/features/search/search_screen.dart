@@ -413,7 +413,7 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_openedArtist == null)
+                if (_openedArtist == null && _openedAlbum == null)
                   TextField(
                   controller: _controller,
                   onChanged: _search,
@@ -442,8 +442,8 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 ),
-                if (_openedArtist == null) const SizedBox(height: 10),
-                if (_openedArtist == null)
+                if (_openedArtist == null && _openedAlbum == null) const SizedBox(height: 10),
+                if (_openedArtist == null && _openedAlbum == null)
                   SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
@@ -455,7 +455,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     ],
                   ),
                 ),
-                if (_openedArtist == null && _bestCompletion != null)
+                if (_openedArtist == null && _openedAlbum == null && _bestCompletion != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
                     child: Material(
@@ -507,7 +507,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       ),
                     ),
                   ),
-                if (_openedArtist == null) const SizedBox(height: 16),
+                if (_openedArtist == null && _openedAlbum == null) const SizedBox(height: 16),
                 if (_openedAlbum != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
@@ -589,7 +589,19 @@ class _SearchScreenState extends State<SearchScreen> {
                       ],
                     ),
                   ),
-                if (_controller.text.isEmpty)
+                if (_openedArtist != null)
+                  Expanded(
+                    child: ArtistProfileScreen(
+                      key: ValueKey(_openedArtist!['id']),
+                      artist: _openedArtist!,
+                      onOpenArtist: _openArtist,
+                      onOpenAlbum: _openAlbum,
+                      onBack: _closeArtistProfile,
+                    ),
+                  )
+                else if (_openedArtist == null &&
+                    _openedAlbum == null &&
+                    _controller.text.isEmpty)
                   Expanded(
                     child: ListView(
                       children: [
@@ -650,16 +662,6 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: Center(
                       child: Text(_error!, textAlign: TextAlign.center,
                           style: const TextStyle(color: Colors.white60)),
-                    ),
-                  )
-                else if (_openedArtist != null)
-                  Expanded(
-                    child: ArtistProfileScreen(
-                      key: ValueKey(_openedArtist!['id']),
-                      artist: _openedArtist!,
-                      onOpenArtist: _openArtist,
-                      onOpenAlbum: _openAlbum,
-                      onBack: _closeArtistProfile,
                     ),
                   )
                 else if (_searchMode == _SearchMode.artists && _artistResults.isNotEmpty)
@@ -749,76 +751,6 @@ class _SearchScreenState extends State<SearchScreen> {
                   const Expanded(
                     child: Center(
                       child: Text('Ничего не найдено', style: TextStyle(color: Colors.white60)),
-                    ),
-                  )
-                else if (_openedArtist != null)
-                  Expanded(
-                    child: GridView.builder(
-                      controller: _resultsScrollController,
-                      padding: const EdgeInsets.only(bottom: 24),
-                      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 3,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 18,
-                        childAspectRatio: 0.68,
-                      ),
-                      // Deezer's /artist/{id}/top endpoint returns tracks in
-                      // popularity order. Keep that order in the three-column grid:
-                      // 1/4/7 in column one, 2/5/8 in column two, 3/6/9 in column three.
-                      itemCount: _results.length,
-                      itemBuilder: (context, index) {
-                        final track = _toPlayerTrack(_results[index]);
-                        return InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () async {
-                            await _player.playTrack(track);
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              AspectRatio(
-                                aspectRatio: 1,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(9),
-                                  child: track.imageUrl == null
-                                      ? const ColoredBox(
-                                          color: Color(0xFF252830),
-                                          child: Icon(Icons.music_note_rounded, color: Colors.white54),
-                                        )
-                                      : CachedNetworkImage(
-                                          imageUrl: track.imageUrl!,
-                                          width: double.infinity,
-                                          memCacheWidth: 240,
-                                          fit: BoxFit.cover,
-                                          placeholder: (_, __) => const ColoredBox(
-                                            color: Color(0xFF252830),
-                                            child: Icon(Icons.music_note_rounded, color: Colors.white54),
-                                          ),
-                                          errorWidget: (_, __, ___) => const ColoredBox(
-                                            color: Color(0xFF252830),
-                                            child: Icon(Icons.music_note_rounded, color: Colors.white54),
-                                          ),
-                                        ),
-                                ),
-                              ),
-                              const SizedBox(height: 7),
-                              Text(
-                                track.title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                track.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 10, color: Colors.white54),
-                              ),
-                            ],
-                          ),
-                        );
-                      },
                     ),
                   )
                 else
