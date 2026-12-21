@@ -560,7 +560,7 @@ class DraggableViewState extends State<DraggableView>
                                   child: Transform.rotate(
                                     angle: math.pi / 2,
                                     child: const Icon(
-                                      Icons.more_horiz_rounded,
+                                      Icons.playlist_add_rounded,
                                       color: Colors.white,
                                       size: 23,
                                     ),
