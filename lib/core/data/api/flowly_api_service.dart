@@ -244,7 +244,13 @@ class FlowLyApiService {
           ? (result['processed_event_ids'] as List).whereType<String>().toSet()
           : <String>{});
       if (processedIds.isEmpty) return; // Keep unknown catalog IDs for a later retry.
-      pending.removeWhere((event) => processedIds.contains(event['event_id']));
+      final unprocessedBatch = batch
+          .where((event) => !processedIds.contains(event['event_id']))
+          .toList(growable: false);
+      final remaining = pending.skip(batch.length).toList(growable: false);
+      // Move unresolved catalog IDs behind later events so one unavailable
+      // track cannot block the entire offline queue.
+      pending = [...remaining, ...unprocessedBatch];
       await preferences.setString(_pendingEventsKey, jsonEncode(pending));
     }
   }
