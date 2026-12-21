@@ -5,7 +5,6 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
 import '../../core/data/lyrics/lrclib_service.dart';
-import '../../core/data/api/flowly_api_service.dart';
 import '../player/player_controller.dart';
 
 enum _SearchMode { tracks, artists, albums, lyrics }
@@ -24,6 +23,8 @@ class _SearchScreenState extends State<SearchScreen> {
   List<DeezerTrackData> _results = const [];
   List<Map<String, dynamic>> _artistResults = const [];
   List<Map<String, dynamic>> _albumResults = const [];
+  Map<String, dynamic>? _openedArtist;
+  Map<String, dynamic>? _openedAlbum;
   _SearchMode _searchMode = _SearchMode.tracks;
   bool _loading = false;
   String? _error;
@@ -58,6 +59,8 @@ class _SearchScreenState extends State<SearchScreen> {
         _results = const [];
         _artistResults = const [];
         _albumResults = const [];
+        _openedArtist = null;
+        _openedAlbum = null;
         _activeQuery = '';
         _offset = 0;
         _hasMore = false;
@@ -76,6 +79,8 @@ class _SearchScreenState extends State<SearchScreen> {
         _results = const [];
         _artistResults = const [];
         _albumResults = const [];
+        _openedArtist = null;
+        _openedAlbum = null;
         _loading = true;
         _loadingMore = false;
         _error = null;
@@ -91,17 +96,33 @@ class _SearchScreenState extends State<SearchScreen> {
           if (!mounted || requestId != _request) return;
           setState(() { _albumResults = results; _loading = false; });
         } else if (_searchMode == _SearchMode.lyrics) {
-          final hits = await LrclibService.instance.search(query, limit: 16);
-          final futures = hits.map((hit) async {
-            final title = (hit['trackName'] ?? '').toString();
-            final artist = (hit['artistName'] ?? '').toString();
-            if (title.isEmpty || artist.isEmpty) return <DeezerTrackData>[];
-            return DeezerService.instance.searchTracks('$title $artist', limit: 3);
-          });
-          final pages = await Future.wait(futures);
+          // LRCLIB's q searches indexed track/artist/album metadata, not lyric
+          // bodies. Also send the phrase to the multi-provider music search,
+          // which can resolve lyric fragments through YouTube Music search.
+          final responses = await Future.wait([
+            DeezerService.instance.searchTracks(query, limit: _pageSize),
+            LrclibService.instance.search(query, limit: 16),
+          ]);
+          final catalogTracks = responses[0] as List<DeezerTrackData>;
+          final lyricRecords = responses[1] as List<Map<String, dynamic>>;
+          final metadataTracks = <DeezerTrackData>[];
+          for (final hit in lyricRecords) {
+            final title = (hit['trackName'] ?? '').toString().trim();
+            final artist = (hit['artistName'] ?? '').toString().trim();
+            if (title.isEmpty || artist.isEmpty) continue;
+            try {
+              metadataTracks.addAll(
+                await DeezerService.instance.searchTracks('$artist $title', limit: 2),
+              );
+            } catch (_) {
+              // Keep the phrase-search results even if a metadata fallback fails.
+            }
+          }
           final unique = <int>{};
-          final results = pages.expand((page) => page)
-              .where((track) => unique.add(track.id)).take(_pageSize).toList();
+          final results = [...catalogTracks, ...metadataTracks]
+              .where((track) => unique.add(track.id))
+              .take(_pageSize)
+              .toList(growable: false);
           if (!mounted || requestId != _request) return;
           setState(() {
             _results = results;
@@ -135,26 +156,58 @@ class _SearchScreenState extends State<SearchScreen> {
   Future<void> _openArtist(Map<String, dynamic> artist) async {
     final id = artist['id'];
     if (id is! num) return;
-    setState(() { _loading = true; _error = null; _searchMode = _SearchMode.tracks; });
+    final requestId = ++_request;
+    setState(() {
+      _openedArtist = artist;
+      _openedAlbum = null;
+      _activeQuery = '';
+      _loading = true;
+      _error = null;
+      _hasMore = false;
+      _searchMode = _SearchMode.tracks;
+      _results = const [];
+    });
     try {
-      final tracks = await DeezerService.instance.fetchArtistTracks(id.toInt());
-      if (!mounted) return;
-      setState(() { _results = tracks; _loading = false; _hasMore = false; });
+      final tracks = await DeezerService.instance
+          .fetchArtistTracks(id.toInt())
+          .timeout(const Duration(seconds: 15));
+      if (!mounted || requestId != _request) return;
+      setState(() { _results = tracks; _loading = false; });
     } catch (_) {
-      if (mounted) setState(() { _loading = false; _error = 'Не удалось загрузить треки исполнителя'; });
+      if (!mounted || requestId != _request) return;
+      setState(() {
+        _loading = false;
+        _error = 'Не удалось загрузить треки исполнителя. Повтори попытку.';
+      });
     }
   }
 
   Future<void> _openAlbum(Map<String, dynamic> album) async {
     final id = album['id'];
     if (id is! num) return;
-    setState(() { _loading = true; _error = null; _searchMode = _SearchMode.tracks; });
+    final requestId = ++_request;
+    setState(() {
+      _openedAlbum = album;
+      _openedArtist = null;
+      _activeQuery = '';
+      _loading = true;
+      _error = null;
+      _hasMore = false;
+      _searchMode = _SearchMode.tracks;
+      _results = const [];
+    });
     try {
-      final tracks = await DeezerService.instance.fetchAlbumTracks(id.toInt());
-      if (!mounted) return;
-      setState(() { _results = tracks; _loading = false; _hasMore = false; });
+      final tracks = await DeezerService.instance
+          .fetchAlbumTracks(id.toInt())
+          .timeout(const Duration(seconds: 16));
+      if (!mounted || requestId != _request) return;
+      setState(() { _results = tracks; _loading = false; });
     } catch (_) {
-      if (mounted) setState(() { _loading = false; _error = 'Не удалось загрузить альбом'; });
+      if (!mounted || requestId != _request) return;
+      setState(() {
+        _loading = false;
+        _error = 'Не удалось загрузить альбом. Проверь подключение и повтори попытку.';
+      });
     }
   }
 
@@ -305,46 +358,7 @@ class _SearchScreenState extends State<SearchScreen> {
           if (searched) unawaited(_player.recordSelectedSearchTrack(track));
           await _player.playTrack(track);
         },
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (track.deezerId != null)
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_horiz_rounded, color: Colors.white54),
-                color: const Color(0xFF24262B),
-                onSelected: (value) async {
-                  if (value != 'report_ai') return;
-                  final confirmed = await showDialog<bool>(
-                    context: context,
-                    builder: (dialogContext) => AlertDialog(
-                      backgroundColor: const Color(0xFF202329),
-                      title: const Text('Пожаловаться на ИИ-трек'),
-                      content: const Text('Отправить команде FlowLy жалобу на возможную ИИ-генерацию этого трека?'),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Отмена')),
-                        TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Отправить')),
-                      ],
-                    ),
-                  );
-                  if (confirmed != true || !mounted) return;
-                  try {
-                    await FlowLyApiService.instance.reportAiTrack(track.deezerId!);
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Жалоба отправлена')),
-                    );
-                  } catch (_) {
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Не удалось отправить жалобу')),
-                    );
-                  }
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'report_ai', child: Text('Пожаловаться: ИИ-трек')),
-                ],
-              ),
-            const Icon(Icons.play_arrow_rounded),
-          ],
-        ),
+        trailing: const Icon(Icons.play_arrow_rounded),
       );
 
   Widget _modeChip(String label, _SearchMode mode) => Padding(
@@ -466,6 +480,81 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 const SizedBox(height: 16),
+                if (_openedArtist != null || _openedAlbum != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: Row(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(_openedArtist != null ? 40 : 10),
+                          child: _openedArtist != null
+                              ? CachedNetworkImage(
+                                  imageUrl: (_openedArtist!['picture_big'] ??
+                                          _openedArtist!['picture_medium'] ??
+                                          _openedArtist!['picture'] ?? '')
+                                      .toString(),
+                                  width: 76,
+                                  height: 76,
+                                  fit: BoxFit.cover,
+                                  placeholder: (_, __) => const SizedBox(
+                                    width: 76, height: 76,
+                                    child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline, size: 30)),
+                                  ),
+                                  errorWidget: (_, __, ___) => const SizedBox(
+                                    width: 76, height: 76,
+                                    child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline, size: 30)),
+                                  ),
+                                )
+                              : CachedNetworkImage(
+                                  imageUrl: (_openedAlbum!['cover_xl'] ??
+                                          _openedAlbum!['cover_big'] ??
+                                          _openedAlbum!['cover_medium'] ??
+                                          _openedAlbum!['cover'] ?? '')
+                                      .toString(),
+                                  width: 76,
+                                  height: 76,
+                                  fit: BoxFit.cover,
+                                  placeholder: (_, __) => const SizedBox(
+                                    width: 76, height: 76,
+                                    child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.album_outlined, size: 30)),
+                                  ),
+                                  errorWidget: (_, __, ___) => const SizedBox(
+                                    width: 76, height: 76,
+                                    child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.album_outlined, size: 30)),
+                                  ),
+                                ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _openedArtist != null ? 'Исполнитель' : 'Альбом',
+                                style: const TextStyle(color: Colors.white54, fontSize: 12),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                (_openedArtist?['name'] ?? _openedAlbum?['title'] ?? '').toString(),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                              ),
+                              if (_openedAlbum != null)
+                                Text(
+                                  (_openedAlbum!['artist'] is Map
+                                      ? (_openedAlbum!['artist']['name'] ?? '')
+                                      : '').toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white60),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (_controller.text.isEmpty)
                   Expanded(
                     child: ListView(
@@ -537,7 +626,28 @@ class _SearchScreenState extends State<SearchScreen> {
                         final item = _artistResults[index];
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
-                          leading: const CircleAvatar(backgroundColor: Color(0xFF252830), child: Icon(Icons.person_outline)),
+                          leading: ClipOval(
+                            child: (item['picture_medium'] ?? item['picture_big'] ?? item['picture']) is String &&
+                                    (item['picture_medium'] ?? item['picture_big'] ?? item['picture']).toString().isNotEmpty
+                                ? CachedNetworkImage(
+                                    imageUrl: (item['picture_medium'] ?? item['picture_big'] ?? item['picture']).toString(),
+                                    width: 52,
+                                    height: 52,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, __) => const SizedBox(
+                                      width: 52, height: 52,
+                                      child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline)),
+                                    ),
+                                    errorWidget: (_, __, ___) => const SizedBox(
+                                      width: 52, height: 52,
+                                      child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline)),
+                                    ),
+                                  )
+                                : const SizedBox(
+                                    width: 52, height: 52,
+                                    child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline)),
+                                  ),
+                          ),
                           title: Text((item['name'] ?? '').toString()),
                           subtitle: const Text('Исполнитель', style: TextStyle(color: Colors.white54)),
                           trailing: const Icon(Icons.chevron_right_rounded),
@@ -553,7 +663,7 @@ class _SearchScreenState extends State<SearchScreen> {
                       itemBuilder: (context, index) {
                         final item = _albumResults[index];
                         final artist = item['artist'] is Map ? (item['artist']['name'] ?? '').toString() : '';
-                        final cover = (item['cover_medium'] ?? item['cover'] ?? '').toString();
+                        final cover = (item['cover_xl'] ?? item['cover_big'] ?? item['cover_medium'] ?? item['cover'] ?? '').toString();
                         return ListTile(
                           contentPadding: EdgeInsets.zero,
                           leading: cover.isEmpty
