@@ -65,8 +65,9 @@ class FlowLyApiService {
       _accessToken = await _secureStorage.read(key: _accessTokenKey);
       return;
     }
-    if (_authFuture != null) {
-      await _authFuture;
+    final pendingAuth = _authFuture;
+    if (pendingAuth != null) {
+      await pendingAuth;
       return;
     }
     final auth = _initializeAnonymous();
