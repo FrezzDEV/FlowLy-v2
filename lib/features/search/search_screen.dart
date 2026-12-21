@@ -6,6 +6,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../../core/data/lyrics/lrclib_service.dart';
 import '../player/player_controller.dart';
+import 'artist_profile_screen.dart';
 
 enum _SearchMode { tracks, artists, albums, lyrics }
 
@@ -157,35 +158,20 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  Future<void> _openArtist(Map<String, dynamic> artist) async {
+  void _openArtist(Map<String, dynamic> artist) {
     _debounce?.cancel();
-    final id = artist['id'];
-    if (id is! num) return;
-    final requestId = ++_request;
+    _request++;
     setState(() {
-      _openedArtist = artist;
+      _openedArtist = Map<String, dynamic>.from(artist);
       _openedAlbum = null;
       _activeQuery = '';
-      _loading = true;
+      _loading = false;
       _loadingMore = false;
       _error = null;
       _hasMore = false;
       _searchMode = _SearchMode.tracks;
       _results = const [];
     });
-    try {
-      final tracks = await DeezerService.instance
-          .fetchArtistTracks(id.toInt())
-          .timeout(const Duration(seconds: 15));
-      if (!mounted || requestId != _request) return;
-      setState(() { _results = tracks; _loading = false; });
-    } catch (_) {
-      if (!mounted || requestId != _request) return;
-      setState(() {
-        _loading = false;
-        _error = 'Не удалось загрузить треки исполнителя. Повтори попытку.';
-      });
-    }
   }
 
   Future<void> _openAlbum(Map<String, dynamic> album) async {
@@ -487,7 +473,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 const SizedBox(height: 16),
-                if (_openedArtist != null || _openedAlbum != null)
+                if (_openedAlbum != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: Row(
@@ -623,6 +609,13 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: Center(
                       child: Text(_error!, textAlign: TextAlign.center,
                           style: const TextStyle(color: Colors.white60)),
+                    ),
+                  )
+                else if (_openedArtist != null)
+                  Expanded(
+                    child: ArtistProfileScreen(
+                      key: ValueKey(_openedArtist!['id']),
+                      artist: _openedArtist!,
                     ),
                   )
                 else if (_searchMode == _SearchMode.artists && _artistResults.isNotEmpty)
