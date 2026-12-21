@@ -123,21 +123,18 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     return ListTile(
       contentPadding: EdgeInsets.zero,
       dense: true,
-      leading: SizedBox(
-        width: 24,
-        child: Text('${index + 1}', textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white38, fontSize: 12)),
+      minLeadingWidth: 50,
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: item.albumCoverUrl.isEmpty
+            ? const SizedBox(width: 50, height: 50, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.music_note_rounded, color: Colors.white54)))
+            : CachedNetworkImage(imageUrl: item.albumCoverUrl, width: 50, height: 50, fit: BoxFit.cover, memCacheWidth: 150),
       ),
       title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
       subtitle: Text(item.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(color: Colors.white54, fontSize: 12)),
-      trailing: ClipRRect(
-        borderRadius: BorderRadius.circular(7),
-        child: item.albumCoverUrl.isEmpty
-            ? const SizedBox(width: 46, height: 46, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.music_note_rounded, color: Colors.white54)))
-            : CachedNetworkImage(imageUrl: item.albumCoverUrl, width: 46, height: 46, fit: BoxFit.cover, memCacheWidth: 138),
-      ),
+      trailing: Text('\${index + 1}', style: const TextStyle(color: Colors.white38, fontSize: 12)),
       onTap: () => PlayerController.instance.playTrack(track),
     );
   }
@@ -244,10 +241,6 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
                 gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
                   colors: [Colors.black.withValues(alpha: 0.08), Colors.black.withValues(alpha: 0.78)]),
               ))),
-              Positioned(left: 20, right: 20, bottom: 18, child: Text(
-                _name, maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 29, fontWeight: FontWeight.w900, color: Colors.white),
-              )),
               Positioned(left: 20, bottom: -42, child: Container(
                 padding: const EdgeInsets.all(3),
                 decoration: const BoxDecoration(color: Color(0xFF111318), shape: BoxShape.circle),
