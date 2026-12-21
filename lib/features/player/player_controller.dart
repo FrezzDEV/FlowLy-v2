@@ -301,7 +301,7 @@ class PlayerController extends ChangeNotifier {
             deezerId: completedTrack.deezerId!,
             eventType: 'complete',
             playedMs: completedDuration,
-            durationMs: completedDuration,
+            durationMs: completedTrack.duration.inMilliseconds,
           ));
         }
         // Keep the media service active while immediately advancing the queue.
@@ -639,7 +639,11 @@ class PlayerController extends ChangeNotifier {
       try {
         await FlowLyApiService.instance.recordPlay(
           deezerId,
-          source: track.previewUrl != null ? 'deezer_preview' : 'newpipe',
+          source: track.localAudioPath != null
+              ? 'local_file'
+              : track.previewUrl != null
+                  ? 'deezer_preview'
+                  : 'newpipe',
         );
         await _loadGlobalPopularTracks();
         await _loadRemoteRecommendations();
@@ -1912,7 +1916,7 @@ class PlayerController extends ChangeNotifier {
         deezerId: track.deezerId!,
         eventType: 'skip',
         playedMs: position.inMilliseconds,
-        durationMs: currentPlaybackDuration.inMilliseconds,
+        durationMs: track.duration.inMilliseconds,
       ));
     }
     unawaited(_playNextFromQueue());
