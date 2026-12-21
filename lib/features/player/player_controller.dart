@@ -219,6 +219,8 @@ class MusicRecommendationEngine {
   }
 }
 
+enum PlaybackRepeatMode { off, one, all }
+
 class PlayerController extends ChangeNotifier {
   static final PlayerController instance = PlayerController._();
 
@@ -265,6 +267,7 @@ class PlayerController extends ChangeNotifier {
   List<PlayerTrack> _recommendations = <PlayerTrack>[];
   List<PlayerTrack> _playQueue = <PlayerTrack>[];
   bool _handlingCompletion = false;
+  PlaybackRepeatMode _repeatMode = PlaybackRepeatMode.off;
   int _radioRequest = 0;
   bool _refreshingStream = false;
   DateTime? _streamResolvedAt;
@@ -305,18 +308,33 @@ class PlayerController extends ChangeNotifier {
           ));
         }
         // Keep the media service active while immediately advancing the queue.
-        _isResolvingTrack = _hasNextQueuedTrack();
         _isPlaying = false;
         _progress = 1;
-        if (!_handlingCompletion) {
-          _handlingCompletion = true;
+        if (_repeatMode == PlaybackRepeatMode.one) {
+          _isResolvingTrack = true;
           Future<void>.microtask(() async {
             try {
-              await _playNextFromQueue();
-            } finally {
-              _handlingCompletion = false;
+              await _audioPlayer.seek(Duration.zero);
+              _progress = 0;
+              await _audioPlayer.play();
+            } catch (error) {
+              _playbackError = error.toString();
+              _isResolvingTrack = false;
+              notifyListeners();
             }
           });
+        } else {
+          _isResolvingTrack = _hasNextQueuedTrack();
+          if (!_handlingCompletion) {
+            _handlingCompletion = true;
+            Future<void>.microtask(() async {
+              try {
+                await _playNextFromQueue();
+              } finally {
+                _handlingCompletion = false;
+              }
+            });
+          }
         }
       }
       notifyListeners();
@@ -350,6 +368,21 @@ class PlayerController extends ChangeNotifier {
   ];
 
   PlayerTrack get currentTrack => _currentTrack;
+  PlaybackRepeatMode get repeatMode => _repeatMode;
+  List<PlayerTrack> get queue => List<PlayerTrack>.unmodifiable(_playQueue);
+  int get currentQueueIndex => _playQueue.indexWhere((item) => _sameTrack(item, _currentTrack));
+
+  void cycleRepeatMode() {
+    _repeatMode = switch (_repeatMode) {
+      PlaybackRepeatMode.off => PlaybackRepeatMode.one,
+      PlaybackRepeatMode.one => PlaybackRepeatMode.all,
+      PlaybackRepeatMode.all => PlaybackRepeatMode.off,
+    };
+    notifyListeners();
+  }
+
+  Future<void> playQueuedTrack(PlayerTrack track) =>
+      _playTrack(track, preserveQueue: true);
 
   /// Tracks ranked by plays recorded by this FlowLy installation.
   List<PlayerTrack> get popularTracks {
@@ -1373,6 +1406,7 @@ class PlayerController extends ChangeNotifier {
 
   bool _hasNextQueuedTrack() {
     if (_playQueue.isEmpty) return false;
+    if (_repeatMode == PlaybackRepeatMode.all && _playQueue.length > 0) return true;
     final currentIndex = _playQueue.indexWhere(
       (item) => _sameTrack(item, _currentTrack),
     );
@@ -1399,6 +1433,10 @@ class PlayerController extends ChangeNotifier {
 
     // Do not jump to an unrelated global chart or restart at queue index zero.
     if (currentIndex < 0 || currentIndex + 1 >= _playQueue.length) {
+      if (_repeatMode == PlaybackRepeatMode.all && _playQueue.isNotEmpty) {
+        await _playTrack(_playQueue.first, preserveQueue: true);
+        return;
+      }
       _progress = 1;
       notifyListeners();
       return;
@@ -1980,19 +2018,32 @@ class PlayerController extends ChangeNotifier {
 
   void previous() {
     final track = _currentTrack;
+    final currentPosition = position;
+    final playbackLength = currentPlaybackDuration;
+
+    // For normal-length tracks, the first press restarts the song. A second
+    // press at the beginning moves to the previous queue item.
+    if (playbackLength > const Duration(seconds: 20) &&
+        currentPosition > const Duration(seconds: 3)) {
+      unawaited(_audioPlayer.seek(Duration.zero));
+      _progress = 0;
+      notifyListeners();
+      return;
+    }
+
     if (track.deezerId != null) {
       unawaited(FlowLyApiService.instance.recordEvent(
         deezerId: track.deezerId!,
         eventType: 'skip',
-        playedMs: position.inMilliseconds,
+        playedMs: currentPosition.inMilliseconds,
         durationMs: track.duration.inMilliseconds,
       ));
     }
-    final queue = _playQueue.isNotEmpty ? _playQueue : catalog;
-    if (queue.isEmpty) return;
-    final index = queue.indexWhere((item) => _sameTrack(item, _currentTrack));
-    final previousIndex = index <= 0 ? 0 : index - 1;
-    unawaited(playTrack(queue[previousIndex]));
+    final activeQueue = _playQueue.isNotEmpty ? _playQueue : catalog;
+    if (activeQueue.isEmpty) return;
+    final index = activeQueue.indexWhere((item) => _sameTrack(item, _currentTrack));
+    if (index <= 0) return;
+    unawaited(_playTrack(activeQueue[index - 1], preserveQueue: true));
   }
 
   @override
