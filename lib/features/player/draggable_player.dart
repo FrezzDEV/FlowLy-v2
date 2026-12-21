@@ -113,6 +113,7 @@ class DraggableViewState extends State<DraggableView>
       ..removeStatusListener(_onCoverRevealStatus)
       ..dispose();
     _progress.dispose();
+    _lyricsProgress.dispose();
     super.dispose();
   }
 
