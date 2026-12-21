@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
@@ -561,7 +560,7 @@ class DraggableViewState extends State<DraggableView>
                                       Icons.playlist_add_rounded,
                                       color: Colors.white,
                                       size: 23,
-                                    ),                                  ),
+                                    ),
                                 ),
                                 Opacity(
                                   opacity: lyricsT,
