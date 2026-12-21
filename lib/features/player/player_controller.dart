@@ -269,6 +269,7 @@ class PlayerController extends ChangeNotifier {
   final List<PlayerTrack> _recommendationCandidates = <PlayerTrack>[];
   List<PlayerTrack> _recommendations = <PlayerTrack>[];
   List<PlayerTrack> _playQueue = <PlayerTrack>[];
+  final List<PlayerTrack> _previousTracks = <PlayerTrack>[];
   bool _handlingCompletion = false;
   PlaybackRepeatMode _repeatMode = PlaybackRepeatMode.off;
   int _radioRequest = 0;
@@ -1198,10 +1199,16 @@ class PlayerController extends ChangeNotifier {
   Future<void> _playTrack(
     PlayerTrack track, {
     required bool preserveQueue,
+    bool recordHistory = true,
   }) async {
     if (_sameTrack(track, _currentTrack)) {
       await togglePlay();
       return;
+    }
+    if (recordHistory && _currentTrack.title.isNotEmpty &&
+        !_sameTrack(track, _currentTrack)) {
+      _previousTracks.add(_currentTrack);
+      if (_previousTracks.length > 100) _previousTracks.removeAt(0);
     }
     final request = ++_audioRequest;
     // Keep the media session in its active state while a replacement stream is
@@ -2132,11 +2139,16 @@ class PlayerController extends ChangeNotifier {
         durationMs: track.duration.inMilliseconds,
       ));
     }
-    final activeQueue = _playQueue.isNotEmpty ? _playQueue : catalog;
-    if (activeQueue.isEmpty) return;
-    final index = activeQueue.indexWhere((item) => _sameTrack(item, _currentTrack));
-    if (index <= 0) return;
-    unawaited(_playTrack(activeQueue[index - 1], preserveQueue: true));
+    // Queue contents are a recommendation window, not playback history:
+    // selecting a new track replaces that window. Keep a separate history so
+    // Previous always returns to the track that was actually playing before.
+    if (_previousTracks.isEmpty) return;
+    final previousTrack = _previousTracks.removeLast();
+    unawaited(_playTrack(
+      previousTrack,
+      preserveQueue: false,
+      recordHistory: false,
+    ));
   }
 
   @override
