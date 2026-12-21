@@ -495,6 +495,132 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     super.dispose();
   }
 
+  Future<void> _showQueue() async {
+    final tracks = _player.queue;
+    final currentIndex = _player.currentQueueIndex;
+    final visibleTracks = tracks.isEmpty ? <PlayerTrack>[_player.currentTrack] : tracks;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF202020),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.sizeOf(sheetContext).height * .72,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  margin: const EdgeInsets.only(top: 12, bottom: 18),
+                  decoration: BoxDecoration(
+                    color: Colors.white30,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Очередь воспроизведения',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      '${visibleTracks.length} треков',
+                      style: const TextStyle(color: Colors.white54, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                  itemCount: visibleTracks.length,
+                  separatorBuilder: (_, __) =>
+                      const Divider(height: 1, color: Colors.white10),
+                  itemBuilder: (context, index) {
+                    final track = visibleTracks[index];
+                    final isCurrent = index == currentIndex ||
+                        (currentIndex < 0 && index == 0);
+                    return ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                      leading: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: SizedBox(
+                          width: 46,
+                          height: 46,
+                          child: track.imageUrl != null && track.imageUrl!.isNotEmpty
+                              ? Image.network(
+                                  track.imageUrl!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => ColoredBox(
+                                    color: track.color,
+                                    child: const Icon(Icons.music_note_rounded,
+                                        color: Colors.white70),
+                                  ),
+                                )
+                              : ColoredBox(
+                                  color: track.color,
+                                  child: const Icon(Icons.music_note_rounded,
+                                      color: Colors.white70),
+                                ),
+                        ),
+                      ),
+                      title: Text(
+                        track.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        isCurrent ? 'Сейчас играет · ${track.artist}' : track.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: isCurrent ? Colors.white70 : Colors.white54,
+                          fontSize: 12,
+                        ),
+                      ),
+                      trailing: isCurrent
+                          ? const Icon(Icons.equalizer_rounded, color: Colors.white)
+                          : Text(
+                              _formatSeconds(track.playbackDuration.inSeconds.toDouble()),
+                              style: const TextStyle(color: Colors.white38, fontSize: 11),
+                            ),
+                      onTap: isCurrent
+                          ? () => Navigator.of(sheetContext).pop()
+                          : () {
+                              Navigator.of(sheetContext).pop();
+                              unawaited(_player.playQueuedTrack(track));
+                            },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -717,7 +843,47 @@ class _BigPlayerContentState extends State<BigPlayerContent>
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton.icon(
+                  onPressed: _player.cycleRepeatMode,
+                  style: TextButton.styleFrom(
+                    foregroundColor: _player.repeatMode == PlaybackRepeatMode.off
+                        ? Colors.white60
+                        : Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    overlayColor: Colors.transparent,
+                  ),
+                  icon: Icon(
+                    _player.repeatMode == PlaybackRepeatMode.one
+                        ? Icons.repeat_one_rounded
+                        : Icons.repeat_rounded,
+                    size: 19,
+                  ),
+                  label: Text(switch (_player.repeatMode) {
+                    PlaybackRepeatMode.off => 'Повтор выключен',
+                    PlaybackRepeatMode.one => 'Повтор трека',
+                    PlaybackRepeatMode.all => 'Повтор очереди',
+                  }),
+                ),
+              ),
+              Expanded(
+                child: TextButton.icon(
+                  onPressed: _showQueue,
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    overlayColor: Colors.transparent,
+                  ),
+                  icon: const Icon(Icons.queue_music_rounded, size: 19),
+                  label: const Text('Очередь'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
           Semantics(
             button: true,
             label: 'Открыть текст песни',
