@@ -637,7 +637,10 @@ class PlayerController extends ChangeNotifier {
     if (deezerId == null || !FlowLyApiService.instance.isConfigured) return;
     unawaited(() async {
       try {
-        await FlowLyApiService.instance.recordPlay(deezerId);
+        await FlowLyApiService.instance.recordPlay(
+          deezerId,
+          source: track.previewUrl != null ? 'deezer_preview' : 'newpipe',
+        );
         await _loadGlobalPopularTracks();
         await _loadRemoteRecommendations();
       } catch (_) {
