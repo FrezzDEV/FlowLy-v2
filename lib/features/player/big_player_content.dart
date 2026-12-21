@@ -32,15 +32,11 @@ class BigPlayerContent extends StatefulWidget {
     required this.player,
     required this.active,
     required this.onOpenLyrics,
-    required this.onLyricsDragUpdate,
-    required this.onLyricsDragEnd,
   });
 
   final PlayerController player;
   final bool active;
   final VoidCallback onOpenLyrics;
-  final ValueChanged<double> onLyricsDragUpdate;
-  final ValueChanged<double> onLyricsDragEnd;
 
   @override
   State<BigPlayerContent> createState() => _BigPlayerContentState();
