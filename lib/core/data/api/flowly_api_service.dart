@@ -23,6 +23,7 @@ class FlowLyApiService {
   String? _accessToken;
   Future<void>? _authFuture;
   Future<void>? _flushFuture;
+  Future<void> _eventQueueWrite = Future<void>.value();
 
   bool get isConfigured => baseUrl.trim().isNotEmpty;
   bool get isAuthenticated => _accessToken != null && _accessToken!.isNotEmpty;
@@ -158,9 +159,7 @@ class FlowLyApiService {
     String? source,
   }) async {
     if (!isConfigured || deezerId <= 0) return;
-    final preferences = await SharedPreferences.getInstance();
-    final pending = _readPendingEvents(preferences.getString(_pendingEventsKey));
-    pending.add(<String, dynamic>{
+    final event = <String, dynamic>{
       'event_id': _newUuid(),
       'deezer_id': deezerId,
       'event_type': eventType,
@@ -168,16 +167,27 @@ class FlowLyApiService {
       'played_ms': playedMs.clamp(0, 86400000),
       'duration_ms': durationMs.clamp(0, 86400000),
       'occurred_at': DateTime.now().toUtc().toIso8601String(),
+    };
+    await _serializeEventQueue(() async {
+      final preferences = await SharedPreferences.getInstance();
+      final pending = _readPendingEvents(preferences.getString(_pendingEventsKey));
+      pending.add(event);
+      if (pending.length > 500) {
+        pending.removeRange(0, pending.length - 500);
+      }
+      await preferences.setString(_pendingEventsKey, jsonEncode(pending));
     });
-    if (pending.length > 500) {
-      pending.removeRange(0, pending.length - 500);
-    }
-    await preferences.setString(_pendingEventsKey, jsonEncode(pending));
     try {
       await flushEvents();
     } catch (_) {
       // Keep the event persisted; a later startup or playback event retries it.
     }
+  }
+
+  Future<void> _serializeEventQueue(Future<void> Function() action) {
+    final next = _eventQueueWrite.then((_) => action());
+    _eventQueueWrite = next.catchError((Object _) {});
+    return next;
   }
 
   List<Map<String, dynamic>> _readPendingEvents(String? raw) {
@@ -205,6 +215,7 @@ class FlowLyApiService {
       return; // Playback and local history must not depend on API availability.
     }
     if (!isAuthenticated) return;
+    await _eventQueueWrite;
     final preferences = await SharedPreferences.getInstance();
     var pending = _readPendingEvents(preferences.getString(_pendingEventsKey));
     while (pending.isNotEmpty) {
@@ -241,11 +252,27 @@ class FlowLyApiService {
       final unprocessedBatch = batch
           .where((event) => !processedIds.contains(event['event_id']))
           .toList(growable: false);
-      final remaining = pending.skip(batch.length).toList(growable: false);
-      // Move unresolved catalog IDs behind later events so one unavailable
-      // track cannot block the entire offline queue.
-      pending = [...remaining, ...unprocessedBatch];
-      await preferences.setString(_pendingEventsKey, jsonEncode(pending));
+      late List<Map<String, dynamic>> updatedPending;
+      await _serializeEventQueue(() async {
+        final current = _readPendingEvents(preferences.getString(_pendingEventsKey));
+        final unresolvedIds = unprocessedBatch
+            .map((event) => event['event_id'])
+            .toSet();
+        final remaining = current
+            .where((event) =>
+                !processedIds.contains(event['event_id']) &&
+                !unresolvedIds.contains(event['event_id']))
+            .toList(growable: false);
+        final currentIds = remaining.map((event) => event['event_id']).toSet();
+        remaining.addAll(unprocessedBatch.where(
+          (event) => !currentIds.contains(event['event_id']),
+        ));
+        // Move unresolved catalog IDs behind later events so one unavailable
+        // track cannot block the entire offline queue.
+        updatedPending = remaining;
+        await preferences.setString(_pendingEventsKey, jsonEncode(updatedPending));
+      });
+      pending = updatedPending;
     }
   }
 
