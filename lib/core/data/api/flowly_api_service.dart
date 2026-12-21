@@ -83,7 +83,6 @@ class FlowLyApiService {
     }
     _accessToken = decoded['access_token'] as String;
     await preferences.setString(_accessTokenKey, _accessToken!);
-    await flushEvents();
   }
 
   Future<void> restoreCachedToken() async {
