@@ -26,6 +26,7 @@ class _SearchScreenState extends State<SearchScreen> {
   List<Map<String, dynamic>> _albumResults = const [];
   Map<String, dynamic>? _openedArtist;
   Map<String, dynamic>? _openedAlbum;
+  Map<String, dynamic>? _artistBeforeAlbum;
   _SearchMode _searchMode = _SearchMode.tracks;
   bool _loading = false;
   String? _error;
@@ -162,6 +163,7 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounce?.cancel();
     _request++;
     setState(() {
+      _artistBeforeAlbum = null;
       _openedArtist = Map<String, dynamic>.from(artist);
       _openedAlbum = null;
       _activeQuery = '';
@@ -180,6 +182,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (id is! num) return;
     final requestId = ++_request;
     setState(() {
+      _artistBeforeAlbum = _openedArtist;
       _openedAlbum = album;
       _openedArtist = null;
       _activeQuery = '';
@@ -202,6 +205,36 @@ class _SearchScreenState extends State<SearchScreen> {
         _error = 'Не удалось загрузить альбом. Проверь подключение и повтори попытку.';
       });
     }
+  }
+
+  void _closeArtistProfile() {
+    setState(() {
+      _openedArtist = null;
+      _searchMode = _SearchMode.artists;
+    });
+    if (_controller.text.trim().isNotEmpty) _search(_controller.text);
+  }
+
+  void _closeAlbum() {
+    final artist = _artistBeforeAlbum;
+    if (artist != null) {
+      setState(() {
+        _openedAlbum = null;
+        _openedArtist = artist;
+        _artistBeforeAlbum = null;
+        _results = const [];
+        _loading = false;
+        _error = null;
+      });
+      return;
+    }
+    setState(() {
+      _openedAlbum = null;
+      _results = const [];
+      _loading = false;
+      _error = null;
+    });
+    if (_controller.text.trim().isNotEmpty) _search(_controller.text);
   }
 
   void _selectSearchMode(_SearchMode mode) {
@@ -380,7 +413,8 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TextField(
+                if (_openedArtist == null)
+                  TextField(
                   controller: _controller,
                   onChanged: _search,
                   textInputAction: TextInputAction.search,
@@ -408,8 +442,9 @@ class _SearchScreenState extends State<SearchScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                SingleChildScrollView(
+                if (_openedArtist == null) const SizedBox(height: 10),
+                if (_openedArtist == null)
+                  SingleChildScrollView(
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
@@ -420,7 +455,7 @@ class _SearchScreenState extends State<SearchScreen> {
                     ],
                   ),
                 ),
-                if (_bestCompletion != null)
+                if (_openedArtist == null && _bestCompletion != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
                     child: Material(
@@ -472,12 +507,18 @@ class _SearchScreenState extends State<SearchScreen> {
                       ),
                     ),
                   ),
-                const SizedBox(height: 16),
+                if (_openedArtist == null) const SizedBox(height: 16),
                 if (_openedAlbum != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 16),
                     child: Row(
                       children: [
+                        if (_openedAlbum != null)
+                          IconButton(
+                            tooltip: 'Назад',
+                            onPressed: _closeAlbum,
+                            icon: const Icon(Icons.arrow_back_rounded),
+                          ),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(_openedArtist != null ? 40 : 10),
                           child: _openedArtist != null
@@ -616,6 +657,9 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: ArtistProfileScreen(
                       key: ValueKey(_openedArtist!['id']),
                       artist: _openedArtist!,
+                      onOpenArtist: _openArtist,
+                      onOpenAlbum: _openAlbum,
+                      onBack: _closeArtistProfile,
                     ),
                   )
                 else if (_searchMode == _SearchMode.artists && _artistResults.isNotEmpty)
