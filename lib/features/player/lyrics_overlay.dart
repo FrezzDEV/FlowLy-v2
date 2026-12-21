@@ -28,6 +28,8 @@ class LyricsImmersiveLayer extends StatefulWidget {
 class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     with TickerProviderStateMixin {
   static const double _lineExtent = 84;
+  static const Duration _lyricsLeadIn = Duration(milliseconds: 150);
+  static const int _fallbackSweepMaxMs = 7000;
 
   late final Ticker _positionTicker;
   final ScrollController _scroll = ScrollController();
@@ -123,7 +125,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     var low = 0;
     var high = lines.length - 1;
     var result = -1;
-    final milliseconds = position.inMilliseconds;
+    final milliseconds = (position + _lyricsLeadIn).inMilliseconds;
     while (low <= high) {
       final middle = (low + high) >> 1;
       if (lines[middle].time.inMilliseconds <= milliseconds) {
@@ -218,9 +220,10 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     var fill = index < active ? 1.0 : 0.0;
     if (index == active) {
       final startMs = line.time.inMilliseconds;
-      final endMs = index + 1 < lines.length
+      final nextMs = index + 1 < lines.length
           ? lines[index + 1].time.inMilliseconds
           : widget.player.currentTrack.duration.inMilliseconds;
+      final endMs = math.min(nextMs, startMs + _fallbackSweepMaxMs);
       fill = ((position.inMilliseconds - startMs) / math.max(1, endMs - startMs))
           .clamp(0.0, 1.0).toDouble();
     }
@@ -245,6 +248,35 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: LayoutBuilder(
               builder: (context, constraints) {
+                if (line.syllables.isNotEmpty) {
+                  final timedSpans = line.syllables.map((syllable) {
+                    final reached = position >= syllable.start;
+                    return TextSpan(
+                      text: syllable.text,
+                      style: TextStyle(
+                        color: reached ? Colors.white : const Color(0xFF777777),
+                      ),
+                    );
+                  }).toList(growable: false);
+                  return Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => widget.player.seek(seekFraction),
+                      splashColor: Colors.white10,
+                      highlightColor: Colors.transparent,
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Text.rich(
+                          TextSpan(children: timedSpans),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: baseStyle,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
                 final plain = line.text;
                 final painter = TextPainter(
                   text: TextSpan(text: plain, style: baseStyle),
