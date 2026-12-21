@@ -29,6 +29,7 @@ The feature-branch workflow publishes the APK as a direct release asset, so you 
 ## Personalized recommendations
 
 - First launch creates a stable anonymous profile; no email or password is required.
+- Optional Firebase registration upgrades the same API guest profile, preserving its listening events. Existing account sign-ins authenticate against FlowLy API; sign-out rotates back to a fresh guest profile.
 - Device ID is stored locally and the device secret / bearer token use encrypted platform storage.
 - Playback, completion, skip, repeat, like, unlike and custom-playlist events are queued locally and batch-synced when the API is available.
 - The existing Home "Для тебя" section consumes server-ranked candidates while preserving local ranking and cached candidates as an offline fallback.
