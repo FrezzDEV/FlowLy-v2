@@ -449,7 +449,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   child: Row(
                     children: [
                       _modeChip('Треки', _SearchMode.tracks),
-                      _modeChip('Артисты', _SearchMode.artists),
+                      _modeChip('Исполнители', _SearchMode.artists),
                       _modeChip('Альбомы', _SearchMode.albums),
                       _modeChip('По тексту', _SearchMode.lyrics),
                     ],
@@ -697,7 +697,13 @@ class _SearchScreenState extends State<SearchScreen> {
                           title: Text((item['name'] ?? '').toString()),
                           subtitle: const Text('Исполнитель', style: TextStyle(color: Colors.white54)),
                           trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () => _openArtist(item),
+                          onTap: () {
+                            final artistName = (item['name'] ?? '').toString().trim();
+                            if (artistName.isNotEmpty) {
+                              unawaited(_player.recordSearchQuery(artistName));
+                            }
+                            _openArtist(item);
+                          },
                         );
                       },
                     ),
