@@ -37,7 +37,6 @@ class DraggableViewState extends State<DraggableView>
   late final AnimationController _progress;
   late final AnimationController _lyricsProgress;
   late final AnimationController _coverReveal;
-  bool _lyricsGestureActive = false;
   bool _transitionLocked = false;
   final PlayerController _player = PlayerController.instance;
   late PlayerTrack _coverTrack;
@@ -114,7 +113,6 @@ class DraggableViewState extends State<DraggableView>
       ..removeStatusListener(_onCoverRevealStatus)
       ..dispose();
     _progress.dispose();
-    _lyricsProgress.dispose();
     super.dispose();
   }
 
@@ -196,60 +194,14 @@ class DraggableViewState extends State<DraggableView>
     }
   }
 
-  void _updateLyricsDrag(double delta) {
-    if (!mounted ||
-        _transitionLocked ||
-        _progress.isAnimating ||
-        _lyricsProgress.isAnimating) {
-      return;
-    }
-    _lyricsGestureActive = true;
-    _lyricsProgress.stop();
-    final range = MediaQuery.sizeOf(context).height * .78;
-    if (range > 0) {
-      _lyricsProgress.value =
-          (_lyricsProgress.value - delta / range).clamp(0.0, 1.0).toDouble();
-    }
-  }
-
-  Future<void> _endLyricsDrag(double velocity) async {
-    if (!mounted ||
-        _transitionLocked ||
-        _progress.isAnimating ||
-        _lyricsProgress.isAnimating) {
-      _lyricsGestureActive = false;
-      return;
-    }
-    final target = velocity.abs() > 420
-        ? (velocity < 0 ? 1.0 : 0.0)
-        : (_lyricsProgress.value > .35 ? 1.0 : 0.0);
-    _lyricsGestureActive = false;
-    _transitionLocked = true;
-    try {
-      // Use the same fixed transition timing as mini/full player expansion.
-      // A bounded ease-out avoids the long settling tail of the old spring.
-      await _lyricsProgress.animateTo(
-        target,
-        duration: _transitionDuration,
-        curve: Curves.easeOutCubic,
-      );
-    } finally {
-      _transitionLocked = false;
-    }
-  }
-
   void _onDragUpdate(DragUpdateDetails details) {
     if (_transitionLocked ||
         _progress.isAnimating ||
-        _lyricsProgress.isAnimating) {
+        _lyricsProgress.isAnimating ||
+        _lyricsProgress.value > 0.01) {
       return;
     }
     final delta = details.primaryDelta ?? 0;
-    if (_lyricsProgress.value > 0 ||
-        (_progress.value > .5 && delta < 0)) {
-      _updateLyricsDrag(delta);
-      return;
-    }
     final range = MediaQuery.sizeOf(context).height - _miniHeight;
     if (range <= 0) return;
     _progress.stop();
@@ -260,12 +212,8 @@ class DraggableViewState extends State<DraggableView>
   Future<void> _onDragEnd(DragEndDetails details) async {
     if (_transitionLocked ||
         _progress.isAnimating ||
-        _lyricsProgress.isAnimating) {
-      _lyricsGestureActive = false;
-      return;
-    }
-    if (_lyricsGestureActive) {
-      await _endLyricsDrag(details.primaryVelocity ?? 0);
+        _lyricsProgress.isAnimating ||
+        _lyricsProgress.value > 0.01) {
       return;
     }
     final velocity = details.primaryVelocity ?? 0;
@@ -341,8 +289,8 @@ class DraggableViewState extends State<DraggableView>
               onTap: () {
                 if (_progress.value < 0.5) open();
               },
-              onVerticalDragUpdate: _onDragUpdate,
-              onVerticalDragEnd: _onDragEnd,
+              onVerticalDragUpdate: lyricsT > 0.01 ? null : _onDragUpdate,
+              onVerticalDragEnd: lyricsT > 0.01 ? null : _onDragEnd,
               child: Container(
                 width: cardWidth,
                 height: cardHeight,
@@ -387,7 +335,6 @@ class DraggableViewState extends State<DraggableView>
                         ignoring: lyricsT < .45,
                         child: LyricsImmersiveLayer(
                           player: _player, progress: lyricsT, onClose: closeLyrics,
-                          onDragUpdate: _updateLyricsDrag, onDragEnd: _endLyricsDrag,
                         ),
                       ),
                     ),
@@ -534,8 +481,6 @@ class DraggableViewState extends State<DraggableView>
                                 child: BigPlayerContent(
                                   player: _player, active: t > .5,
                                   onOpenLyrics: openLyrics,
-                                  onLyricsDragUpdate: _updateLyricsDrag,
-                                  onLyricsDragEnd: _endLyricsDrag,
                                 ),
                               ),
                             ),
