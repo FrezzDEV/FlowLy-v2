@@ -463,6 +463,18 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     final scheme = Theme.of(context).colorScheme;
     final ink = scheme.onSurface;
     final duration = _durationSeconds;
+    final metadataWidth = (MediaQuery.sizeOf(context).width - 40 - 52)
+        .clamp(100.0, 10000.0);
+    final titlePainter = TextPainter(
+      text: TextSpan(
+        text: _track.title,
+        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+      ),
+      textDirection: Directionality.of(context),
+      maxLines: 2,
+    )..layout(maxWidth: metadataWidth);
+    final titleLineCount = titlePainter.computeLineMetrics().length.clamp(1, 2);
+    final titleHeight = titleLineCount == 1 ? 30.0 : 58.0;
 
     return SingleChildScrollView(
       physics: const ClampingScrollPhysics(),
@@ -476,46 +488,57 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    VerticalTrackLabel(
-                      text: _track.title,
-                      trackKey: _track.id,
-                      height: 58,
-                      duration: _reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 230),
-                      maxLines: 2,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    VerticalTrackLabel(
-                      text: _track.artist,
-                      trackKey: _track.id,
-                      height: 24,
-                      duration: _reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 210),
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 16,
-                      ),
-                    ),
-                    if (_player.playbackError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 5),
-                        child: Text(
-                          _player.playbackError!,
-                          style: const TextStyle(
-                            color: Colors.white54,
-                            fontSize: 11,
+                    SizedBox(
+                      height: 88,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          VerticalTrackLabel(
+                            text: _track.title,
+                            trackKey: _track.id,
+                            height: titleHeight,
+                            duration: _reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 230),
+                            maxLines: 2,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                          VerticalTrackLabel(
+                            text: _track.artist,
+                            trackKey: _track.id,
+                            height: 24,
+                            duration: _reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 210),
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 16,
+                            ),
+                          ),
+                          if (_player.playbackError != null)
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.bottomLeft,
+                                child: Text(
+                                  _player.playbackError!,
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 11,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                          else
+                            const Spacer(),
+                        ],
                       ),
+                    ),
                   ],
                 ),
               ),
