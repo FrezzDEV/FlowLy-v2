@@ -599,7 +599,7 @@ class PlayerController extends ChangeNotifier {
     int newIndex,
   ) async {
     final index = _playlists.indexWhere((playlist) => playlist.id == playlistId);
-    if (index < 0 || _playlists[index].isSystem) return;
+    if (index < 0) return;
 
     final currentTracks = _playlists[index].tracks;
     if (oldIndex < 0 ||
