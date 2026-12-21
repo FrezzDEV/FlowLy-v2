@@ -247,16 +247,6 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
           SizedBox(
             height: 224,
             child: Stack(clipBehavior: Clip.none, children: [
-              Positioned(
-                left: 12,
-                top: 12,
-                child: IconButton(
-                  tooltip: 'Назад к поиску',
-                  onPressed: widget.onBack,
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
-                  icon: const Icon(Icons.arrow_back_rounded),
-                ),
-              ),
               Positioned.fill(child: bannerUrl.isEmpty
                   ? const ColoredBox(color: Color(0xFF24272D))
                   : ColorFiltered(
@@ -279,6 +269,16 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
                     ? const SizedBox(width: 82, height: 82, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person, size: 36)))
                     : CachedNetworkImage(imageUrl: _picture, width: 82, height: 82, fit: BoxFit.cover)),
               )),
+              Positioned(
+                left: 12,
+                top: 12,
+                child: IconButton(
+                  tooltip: 'Назад к поиску',
+                  onPressed: widget.onBack,
+                  style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+              ),
             ]),
           ),
           const SizedBox(height: 50),
