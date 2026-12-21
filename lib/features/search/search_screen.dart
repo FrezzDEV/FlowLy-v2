@@ -99,9 +99,13 @@ class _SearchScreenState extends State<SearchScreen> {
           // LRCLIB's q searches indexed track/artist/album metadata, not lyric
           // bodies. Also send the phrase to the multi-provider music search,
           // which can resolve lyric fragments through YouTube Music search.
-          final responses = await Future.wait([
-            DeezerService.instance.searchTracks(query, limit: _pageSize),
-            LrclibService.instance.search(query, limit: 16),
+          final responses = await Future.wait<Object>([
+            DeezerService.instance
+                .searchTracks(query, limit: _pageSize)
+                .catchError((_) => <DeezerTrackData>[]),
+            LrclibService.instance
+                .search(query, limit: 16)
+                .catchError((_) => <Map<String, dynamic>>[]),
           ]);
           final catalogTracks = responses[0] as List<DeezerTrackData>;
           final lyricRecords = responses[1] as List<Map<String, dynamic>>;
