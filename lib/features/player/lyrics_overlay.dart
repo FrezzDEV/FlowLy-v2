@@ -337,9 +337,14 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                       index < active ||
                       (index == active && positions.isNotEmpty &&
                         positions[hiddenRange.end - 1] <= fill + wave);
+                  final reached = index < active ||
+                      (index == active && positions.isNotEmpty &&
+                          positions[runeIndex] <= fill + wave);
                   spans.add(TextSpan(
                     text: parentheticalRevealed ? character : '',
-                    style: const TextStyle(color: Colors.white),
+                    style: TextStyle(
+                      color: reached ? Colors.white : const Color(0xFF777777),
+                    ),
                   ));
                   runeIndex++;
                 }
