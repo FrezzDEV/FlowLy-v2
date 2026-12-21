@@ -557,14 +557,11 @@ class DraggableViewState extends State<DraggableView>
                               children: [
                                 Opacity(
                                   opacity: 1 - lyricsT,
-                                  child: Transform.rotate(
-                                    angle: math.pi / 2,
-                                    child: const Icon(
+                                  child: const Icon(
                                       Icons.playlist_add_rounded,
                                       color: Colors.white,
                                       size: 23,
-                                    ),
-                                  ),
+                                    ),                                  ),
                                 ),
                                 Opacity(
                                   opacity: lyricsT,
