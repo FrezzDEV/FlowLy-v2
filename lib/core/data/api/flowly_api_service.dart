@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -14,6 +15,8 @@ class FlowLyApiService {
   static const _deviceSecretKey = 'flowly.api.device_secret.v1';
   static const _accessTokenKey = 'flowly.api.access_token.v1';
   static const _pendingEventsKey = 'flowly.api.pending_events.v1';
+
+  static const _secureStorage = FlutterSecureStorage();
 
   final Map<int, Future<Map<String, dynamic>>> _similarRequests = {};
   final Map<int, DateTime> _similarFetchedAt = {};
@@ -61,12 +64,12 @@ class FlowLyApiService {
   Future<void> _initializeAnonymous() async {
     final preferences = await SharedPreferences.getInstance();
     var deviceId = preferences.getString(_deviceIdKey);
-    var deviceSecret = preferences.getString(_deviceSecretKey);
+    var deviceSecret = await _secureStorage.read(key: _deviceSecretKey);
     if (deviceId == null || deviceSecret == null) {
       deviceId = _newUuid();
       deviceSecret = _randomHex(32);
       await preferences.setString(_deviceIdKey, deviceId);
-      await preferences.setString(_deviceSecretKey, deviceSecret);
+      await _secureStorage.write(key: _deviceSecretKey, value: deviceSecret);
     }
 
     final response = await http.post(
@@ -82,13 +85,13 @@ class FlowLyApiService {
       throw const FlowLyApiException('Invalid anonymous authentication response');
     }
     _accessToken = decoded['access_token'] as String;
-    await preferences.setString(_accessTokenKey, _accessToken!);
+    await _secureStorage.write(key: _accessTokenKey, value: _accessToken!);
   }
 
   Future<void> restoreCachedToken() async {
     if (!isConfigured || isAuthenticated) return;
     final preferences = await SharedPreferences.getInstance();
-    _accessToken = preferences.getString(_accessTokenKey);
+    _accessToken = await _secureStorage.read(key: _accessTokenKey);
   }
 
   Future<void> upgradeAnonymous({
