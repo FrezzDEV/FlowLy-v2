@@ -453,7 +453,7 @@ void main() {
     await pumpPlayerUi(tester);
     unawaited(draggablePlayerKey.currentState?.open());
     await pumpPlayerUi(tester);
-    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.tap(find.byTooltip('Дополнительные действия'));
     await pumpPlayerUi(tester);
 
     expect(find.text('Создать новый плейлист'), findsOneWidget);
@@ -499,7 +499,7 @@ void main() {
     );
     unawaited(draggablePlayerKey.currentState?.open());
     await pumpPlayerUi(tester);
-    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.tap(find.byTooltip('Дополнительные действия'));
     await pumpPlayerUi(tester);
 
     expect(find.text('Сохранить в плейлист'), findsOneWidget);
