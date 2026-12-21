@@ -211,11 +211,10 @@ class FlowLyApiService {
       if (response.statusCode != 200) return;
       final result = jsonDecode(response.body);
       if (result is! Map<String, dynamic>) return;
-      final accepted = (result['accepted'] as num?)?.toInt() ?? 0;
-      final duplicates = (result['duplicates'] as num?)?.toInt() ?? 0;
-      final processed = accepted + duplicates;
-      if (processed <= 0) return; // Keep unknown catalog IDs for a later retry.
-      final processedIds = batch.take(processed).map((event) => event['event_id']).toSet();
+      final processedIds = (result['processed_event_ids'] is List
+          ? (result['processed_event_ids'] as List).whereType<String>().toSet()
+          : <String>{});
+      if (processedIds.isEmpty) return; // Keep unknown catalog IDs for a later retry.
       pending.removeWhere((event) => processedIds.contains(event['event_id']));
       await preferences.setString(_pendingEventsKey, jsonEncode(pending));
     }
