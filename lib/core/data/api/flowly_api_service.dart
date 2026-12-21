@@ -78,7 +78,7 @@ class FlowLyApiService {
       _uri('/auth/anonymous'),
       headers: const {'Accept': 'application/json', 'Content-Type': 'application/json'},
       body: jsonEncode({'device_id': deviceId, 'device_secret': deviceSecret}),
-    ).timeout(const Duration(seconds: 15));
+    ).timeout(const Duration(seconds: 60));
     if (response.statusCode != 200) {
       throw FlowLyApiException('Anonymous authentication HTTP ${response.statusCode}');
     }
@@ -215,7 +215,7 @@ class FlowLyApiService {
           _uri('/events/batch'),
           headers: {..._headers, 'Content-Type': 'application/json'},
           body: jsonEncode({'events': batch}),
-        ).timeout(const Duration(seconds: 15));
+        ).timeout(const Duration(seconds: 30));
       } catch (_) {
         return;
       }
@@ -240,7 +240,7 @@ class FlowLyApiService {
     final response = await http.get(_uri('/recommendations/feed', {
       'limit': '$limit',
       'offset': '$offset',
-    }), headers: _headers).timeout(const Duration(seconds: 20));
+    }), headers: _headers).timeout(const Duration(seconds: 45));
     if (response.statusCode != 200) {
       throw FlowLyApiException('Recommendation feed HTTP ${response.statusCode}');
     }
