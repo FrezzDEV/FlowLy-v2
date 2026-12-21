@@ -834,6 +834,14 @@ class PlayerController extends ChangeNotifier {
     }
     final favorites = playlistById(favoritesPlaylistId)?.tracks ??
         const <PlayerTrack>[];
+    if (_recentlyPlayed.isEmpty && favorites.isEmpty) {
+      // Cold start: show the available chart/discovery candidates until the
+      // user has supplied enough listening signals for personalization.
+      _recommendations = List<PlayerTrack>.unmodifiable(
+        candidates.values.take(24),
+      );
+      return;
+    }
     _recommendations = MusicRecommendationEngine.recommend(
       history: _recentlyPlayed,
       favorites: favorites,
