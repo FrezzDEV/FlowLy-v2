@@ -158,6 +158,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _openArtist(Map<String, dynamic> artist) async {
+    _debounce?.cancel();
     final id = artist['id'];
     if (id is! num) return;
     final requestId = ++_request;
@@ -166,6 +167,7 @@ class _SearchScreenState extends State<SearchScreen> {
       _openedAlbum = null;
       _activeQuery = '';
       _loading = true;
+      _loadingMore = false;
       _error = null;
       _hasMore = false;
       _searchMode = _SearchMode.tracks;
@@ -187,6 +189,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _openAlbum(Map<String, dynamic> album) async {
+    _debounce?.cancel();
     final id = album['id'];
     if (id is! num) return;
     final requestId = ++_request;
@@ -672,7 +675,31 @@ class _SearchScreenState extends State<SearchScreen> {
                           contentPadding: EdgeInsets.zero,
                           leading: cover.isEmpty
                               ? const SizedBox(width: 50, height: 50, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.album_outlined)))
-                              : ClipRRect(borderRadius: BorderRadius.circular(8), child: CachedNetworkImage(imageUrl: cover, width: 50, height: 50, fit: BoxFit.cover)),
+                              : ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: CachedNetworkImage(
+                                    imageUrl: cover,
+                                    width: 50,
+                                    height: 50,
+                                    fit: BoxFit.cover,
+                                    placeholder: (_, __) => const SizedBox(
+                                      width: 50,
+                                      height: 50,
+                                      child: ColoredBox(
+                                        color: Color(0xFF252830),
+                                        child: Icon(Icons.album_outlined),
+                                      ),
+                                    ),
+                                    errorWidget: (_, __, ___) => const SizedBox(
+                                      width: 50,
+                                      height: 50,
+                                      child: ColoredBox(
+                                        color: Color(0xFF252830),
+                                        child: Icon(Icons.album_outlined),
+                                      ),
+                                    ),
+                                  ),
+                                ),
                           title: Text((item['title'] ?? '').toString()),
                           subtitle: Text(artist, style: const TextStyle(color: Colors.white54)),
                           trailing: const Icon(Icons.chevron_right_rounded),
