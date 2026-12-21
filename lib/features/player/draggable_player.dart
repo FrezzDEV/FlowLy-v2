@@ -526,29 +526,3 @@ class _ActionButton extends StatelessWidget {
 
 
 /// Reveals the incoming track cover from a circle growing below the artwork.
-class _TrackCircleRevealClipper extends CustomClipper<Path> {
-  const _TrackCircleRevealClipper({required this.t, required this.forward});
-
-  final double t;
-  final bool forward;
-
-  @override
-  Path getClip(Size size) {
-    // Start clearly inside the cover, not on its clipped corner.
-    final center = Offset(
-      size.width * (forward ? .82 : .18),
-      size.height * .82,
-    );
-    return Path()
-      ..addOval(
-        Rect.fromCircle(
-          center: center,
-          radius: size.width * 1.65 * t,
-        ),
-      );
-  }
-
-  @override
-  bool shouldReclip(covariant _TrackCircleRevealClipper oldClipper) =>
-      oldClipper.t != t || oldClipper.forward != forward;
-}
