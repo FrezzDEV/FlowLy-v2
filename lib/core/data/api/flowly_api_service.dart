@@ -1,20 +1,112 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Thin client for the FlowLy API. The API returns YouTube IDs, never audio URLs.
+/// Authenticated client for FlowLy API. Audio URLs and bytes never pass here.
 class FlowLyApiService {
   FlowLyApiService._();
   static final instance = FlowLyApiService._();
 
   static const baseUrl = String.fromEnvironment('FLOWLY_API_BASE_URL');
+  static const _deviceIdKey = 'flowly.api.device_id.v1';
+  static const _deviceSecretKey = 'flowly.api.device_secret.v1';
+  static const _accessTokenKey = 'flowly.api.access_token.v1';
+  static const _pendingEventsKey = 'flowly.api.pending_events.v1';
+
   final Map<int, Future<Map<String, dynamic>>> _similarRequests = {};
   final Map<int, DateTime> _similarFetchedAt = {};
+  String? _accessToken;
+  Future<void>? _authFuture;
+  Future<void>? _flushFuture;
+
   bool get isConfigured => baseUrl.trim().isNotEmpty;
+  bool get isAuthenticated => _accessToken != null && _accessToken!.isNotEmpty;
 
   Uri _uri(String path, [Map<String, String>? query]) {
     final base = baseUrl.trim().replaceFirst(RegExp(r'/+$'), '');
     return Uri.parse('$base/api/v1$path').replace(queryParameters: query);
+  }
+
+  Map<String, String> get _headers => <String, String>{
+    'Accept': 'application/json',
+    if (isAuthenticated) 'Authorization': 'Bearer $_accessToken',
+  };
+
+  String _randomHex(int length) {
+    final random = Random.secure();
+    return List<int>.generate(length, (_) => random.nextInt(256))
+        .map((value) => value.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
+
+  String _newUuid() {
+    final bytes = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    final hex = bytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+    return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
+  }
+
+  /// Creates or restores a stable anonymous profile for this installation.
+  /// The device secret stays local; only its SHA-256 digest is stored by API.
+  Future<void> initializeAnonymous() {
+    if (!isConfigured || isAuthenticated) return Future<void>.value();
+    return _authFuture ??= _initializeAnonymous().whenComplete(() {
+      _authFuture = null;
+    });
+  }
+
+  Future<void> _initializeAnonymous() async {
+    final preferences = await SharedPreferences.getInstance();
+    var deviceId = preferences.getString(_deviceIdKey);
+    var deviceSecret = preferences.getString(_deviceSecretKey);
+    if (deviceId == null || deviceSecret == null) {
+      deviceId = _newUuid();
+      deviceSecret = _randomHex(32);
+      await preferences.setString(_deviceIdKey, deviceId);
+      await preferences.setString(_deviceSecretKey, deviceSecret);
+    }
+
+    final response = await http.post(
+      _uri('/auth/anonymous'),
+      headers: const {'Accept': 'application/json', 'Content-Type': 'application/json'},
+      body: jsonEncode({'device_id': deviceId, 'device_secret': deviceSecret}),
+    ).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Anonymous authentication HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['access_token'] is! String) {
+      throw const FlowLyApiException('Invalid anonymous authentication response');
+    }
+    _accessToken = decoded['access_token'] as String;
+    await preferences.setString(_accessTokenKey, _accessToken!);
+    await flushEvents();
+  }
+
+  Future<void> restoreCachedToken() async {
+    if (!isConfigured || isAuthenticated) return;
+    final preferences = await SharedPreferences.getInstance();
+    _accessToken = preferences.getString(_accessTokenKey);
+  }
+
+  Future<void> upgradeAnonymous({
+    required String email,
+    required String username,
+    required String password,
+  }) async {
+    await initializeAnonymous();
+    if (!isAuthenticated) throw const FlowLyApiException('Not authenticated');
+    final response = await http.post(
+      _uri('/auth/upgrade'),
+      headers: {..._headers, 'Content-Type': 'application/json'},
+      body: jsonEncode({'email': email, 'username': username, 'password': password}),
+    ).timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Account upgrade HTTP ${response.statusCode}: ${response.body}');
+    }
   }
 
   Future<Map<String, dynamic>> fetchSimilarData(int deezerId) {
@@ -30,8 +122,7 @@ class FlowLyApiService {
 
     return _similarRequests.putIfAbsent(deezerId, () async {
       try {
-        final response = await http
-            .get(_uri('/track/$deezerId/similar'))
+        final response = await http.get(_uri('/track/$deezerId/similar'))
             .timeout(const Duration(seconds: 20));
         if (response.statusCode != 200) {
           throw FlowLyApiException('FlowLy API HTTP ${response.statusCode}');
@@ -52,14 +143,153 @@ class FlowLyApiService {
     });
   }
 
-  Future<void> recordPlay(int deezerId) async {
-    if (!isConfigured) return;
-    final response = await http
-        .post(_uri('/plays/$deezerId'))
-        .timeout(const Duration(seconds: 12));
-    if (response.statusCode != 202 && response.statusCode != 200) {
-      throw FlowLyApiException('FlowLy API play event HTTP ${response.statusCode}');
+  Future<void> recordPlay(int deezerId) =>
+      recordEvent(deezerId: deezerId, eventType: 'play');
+
+  Future<void> recordEvent({
+    required int deezerId,
+    required String eventType,
+    int playedMs = 0,
+    int durationMs = 0,
+    String? source,
+  }) async {
+    if (!isConfigured || deezerId <= 0) return;
+    final preferences = await SharedPreferences.getInstance();
+    final pending = _readPendingEvents(preferences.getString(_pendingEventsKey));
+    pending.add(<String, dynamic>{
+      'event_id': _newUuid(),
+      'deezer_id': deezerId,
+      'event_type': eventType,
+      'source': source ?? 'flowly',
+      'played_ms': playedMs.clamp(0, 86400000),
+      'duration_ms': durationMs.clamp(0, 86400000),
+      'occurred_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    if (pending.length > 500) {
+      pending.removeRange(0, pending.length - 500);
     }
+    await preferences.setString(_pendingEventsKey, jsonEncode(pending));
+    await flushEvents();
+  }
+
+  List<Map<String, dynamic>> _readPendingEvents(String? raw) {
+    if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return <Map<String, dynamic>>[];
+      return decoded.whereType<Map>().map((item) => Map<String, dynamic>.from(item)).toList();
+    } catch (_) {
+      return <Map<String, dynamic>>[];
+    }
+  }
+
+  Future<void> flushEvents() {
+    if (!isConfigured) return Future<void>.value();
+    return _flushFuture ??= _flushPendingEvents().whenComplete(() {
+      _flushFuture = null;
+    });
+  }
+
+  Future<void> _flushPendingEvents() async {
+    try {
+      await initializeAnonymous();
+    } catch (_) {
+      return; // Playback and local history must not depend on API availability.
+    }
+    if (!isAuthenticated) return;
+    final preferences = await SharedPreferences.getInstance();
+    var pending = _readPendingEvents(preferences.getString(_pendingEventsKey));
+    while (pending.isNotEmpty) {
+      final batch = pending.take(100).toList(growable: false);
+      final response = await http.post(
+        _uri('/events/batch'),
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({'events': batch}),
+      ).timeout(const Duration(seconds: 15));
+      if (response.statusCode != 200) return;
+      final result = jsonDecode(response.body);
+      if (result is! Map<String, dynamic>) return;
+      final accepted = (result['accepted'] as num?)?.toInt() ?? 0;
+      final duplicates = (result['duplicates'] as num?)?.toInt() ?? 0;
+      final processed = accepted + duplicates;
+      if (processed <= 0) return; // Keep unknown catalog IDs for a later retry.
+      final processedIds = batch.take(processed).map((event) => event['event_id']).toSet();
+      pending.removeWhere((event) => processedIds.contains(event['event_id']));
+      await preferences.setString(_pendingEventsKey, jsonEncode(pending));
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchRecommendationFeed({
+    int limit = 30,
+    int offset = 0,
+  }) async {
+    await initializeAnonymous();
+    if (!isAuthenticated) return const <Map<String, dynamic>>[];
+    final response = await http.get(_uri('/recommendations/feed', {
+      'limit': '$limit',
+      'offset': '$offset',
+    }), headers: _headers).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Recommendation feed HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const FlowLyApiException('Invalid recommendation feed response');
+    }
+    return (decoded['data'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDiscoverFeed({int limit = 30}) async {
+    await initializeAnonymous();
+    if (!isAuthenticated) return const <Map<String, dynamic>>[];
+    final response = await http.get(_uri('/recommendations/discover', {'limit': '$limit'}),
+        headers: _headers).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Discovery feed HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const FlowLyApiException('Invalid discovery feed response');
+    }
+    return (decoded['data'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchRadio(int deezerId, {int limit = 30}) async {
+    await initializeAnonymous();
+    if (!isAuthenticated) return const <Map<String, dynamic>>[];
+    final response = await http.get(_uri('/tracks/$deezerId/radio', {'limit': '$limit'}),
+        headers: _headers).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Track radio HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const FlowLyApiException('Invalid track radio response');
+    }
+    return (decoded['data'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
+  Future<Map<String, dynamic>> fetchTasteProfile() async {
+    await initializeAnonymous();
+    final response = await http.get(_uri('/me/taste-profile'), headers: _headers)
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Taste profile HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FlowLyApiException('Invalid taste profile response');
+    }
+    return decoded;
   }
 
   Future<List<Map<String, dynamic>>> fetchPopularTracks({
@@ -67,18 +297,14 @@ class FlowLyApiService {
     int days = 30,
   }) async {
     if (!isConfigured) return const <Map<String, dynamic>>[];
-    final response = await http
-        .get(_uri('/chart/popular', {
-          'limit': '$limit',
-          'days': '$days',
-        }))
+    final response = await http.get(_uri('/chart', {'limit': '$limit'}))
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
-      throw FlowLyApiException('FlowLy API popular chart HTTP ${response.statusCode}');
+      throw FlowLyApiException('FlowLy API chart HTTP ${response.statusCode}');
     }
     final decoded = jsonDecode(response.body);
     if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
-      throw const FlowLyApiException('Invalid popular chart response');
+      throw const FlowLyApiException('Invalid chart response');
     }
     return (decoded['data'] as List)
         .whereType<Map<String, dynamic>>()
@@ -92,12 +318,9 @@ class FlowLyApiService {
     final response = await http.get(_uri(
       '/track/$deezerId/stream',
       refresh ? {'refresh': 'true'} : null,
-    ))
-        .timeout(const Duration(seconds: 70));
+    )).timeout(const Duration(seconds: 70));
     if (response.statusCode != 200) {
-      throw FlowLyApiException(
-        'FlowLy API HTTP ${response.statusCode}',
-      );
+      throw FlowLyApiException('FlowLy API HTTP ${response.statusCode}');
     }
     final data = jsonDecode(response.body);
     if (data is! Map<String, dynamic>) {
