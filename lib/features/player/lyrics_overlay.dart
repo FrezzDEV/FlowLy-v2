@@ -27,7 +27,7 @@ class LyricsImmersiveLayer extends StatefulWidget {
 
 class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     with TickerProviderStateMixin {
-  static const double _lineExtent = 84;
+  static const double _lineExtent = 112;
   static const Duration _lyricsLeadIn = Duration(milliseconds: 150);
   static const int _fallbackSweepMaxMs = 7000;
 
@@ -41,7 +41,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   String? _loadedTrackId;
   int _request = 0;
   int _lastScrolledLine = -1;
-  Duration _lastPositionCheck = Duration.zero;
 
   String _trackId(PlayerTrack track) =>
       track.deezerId?.toString() ?? '${track.title}|${track.artist}';
@@ -49,7 +48,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   @override
   void initState() {
     super.initState();
-    _positionTicker = createTicker((elapsed) {
+    _positionTicker = createTicker((_) {
       // Sample the audio clock every frame so the LRC shader does not inherit
       // the coarse 200 ms cadence of positionStream notifications.
       final position = widget.player.position;
@@ -317,7 +316,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                   final character = String.fromCharCode(rune);
                   final x = positions.isEmpty ? 0.0 : positions[runeIndex];
                   final wave = math.sin((x * 2.4 - fill * 7.0) * math.pi) * .045;
-                  final reached = index < active;
                   ({int start, int end})? hiddenRange;
                   for (final range in hiddenRanges) {
                     if (runeIndex >= range.start && runeIndex < range.end) {
