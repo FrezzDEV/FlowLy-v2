@@ -37,6 +37,7 @@ class DraggableViewState extends State<DraggableView>
   late final AnimationController _progress;
   late final AnimationController _lyricsProgress;
   bool _lyricsGestureActive = false;
+  bool _lyricsOpen = false;
   final PlayerController _player = PlayerController.instance;
 
   bool get isOpen => _progress.value > 0.5;
@@ -90,11 +91,13 @@ class DraggableViewState extends State<DraggableView>
 
   Future<void> openLyrics() async {
     if (!mounted || _progress.value < .5) return;
+    _lyricsOpen = true;
     await _animateController(_lyricsProgress, 1);
   }
 
   Future<void> closeLyrics() async {
     if (!mounted || _lyricsProgress.value <= 0) return;
+    _lyricsOpen = false;
     await _animateController(_lyricsProgress, 0);
   }
 
@@ -118,6 +121,7 @@ class DraggableViewState extends State<DraggableView>
         ? (velocity < 0 ? 1.0 : 0.0)
         : (_lyricsProgress.value > .35 ? 1.0 : 0.0);
     _lyricsGestureActive = false;
+    _lyricsOpen = target == 1;
     await _animateController(_lyricsProgress, target);
   }
 
@@ -434,8 +438,7 @@ class DraggableViewState extends State<DraggableView>
                           child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
-                            final lyricsOpen = _lyricsProgress.value >= .5;
-                            if (lyricsOpen) {
+                            if (_lyricsOpen) {
                               closeLyrics();
                             } else {
                               showSaveTrackToPlaylistSheet(context, track);
