@@ -209,7 +209,7 @@ class LrclibService {
           's': title,
           'a': artist,
           'al': album,
-          'd': '\${duration.inSeconds}',
+          'd': '${duration.inSeconds}',
         }),
         headers: {
           'User-Agent': 'FlowLy/0.1.0 (https://github.com/FrezzDEV/FlowLy-v2)',
