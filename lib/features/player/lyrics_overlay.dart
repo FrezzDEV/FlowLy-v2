@@ -278,7 +278,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                 }
 
                 final hiddenRanges = <({int start, int end})>[];
-                for (final match in RegExp(r'\\([^)]*\\)').allMatches(plain)) {
+                for (final match in RegExp(r'\([^)]*\)').allMatches(plain)) {
                   final startRune = plain.substring(0, match.start).runes.length;
                   final endRune = plain.substring(0, match.end).runes.length;
                   hiddenRanges.add((start: startRune, end: endRune));
