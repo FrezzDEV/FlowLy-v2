@@ -419,10 +419,17 @@ class FlowLyApiService {
         .toList(growable: false);
   }
 
-  Future<List<Map<String, dynamic>>> fetchRadio(int deezerId, {int limit = 30}) async {
+  Future<List<Map<String, dynamic>>> fetchRadio(
+    int deezerId, {
+    int limit = 30,
+    String language = 'ru',
+  }) async {
     await initializeAnonymous();
     if (!isAuthenticated) return const <Map<String, dynamic>>[];
-    final response = await http.get(_uri('/tracks/$deezerId/radio', {'limit': '$limit'}),
+    final response = await http.get(_uri('/tracks/$deezerId/radio', {
+      'limit': '$limit',
+      'language': language,
+    }),
         headers: _headers).timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
       throw FlowLyApiException('Track radio HTTP ${response.statusCode}');
