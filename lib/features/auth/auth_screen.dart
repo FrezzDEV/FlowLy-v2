@@ -336,8 +336,9 @@ class _AuthScreenState extends State<AuthScreen> {
               controller: _password,
               obscureText: _obscurePassword,
               validator: (value) {
-                if ((value ?? '').length < 8) {
-                  return 'Минимум 8 символов';
+                final minimumLength = _register ? 8 : 6;
+                if ((value ?? '').length < minimumLength) {
+                  return 'Минимум $minimumLength символов';
                 }
                 return null;
               },
