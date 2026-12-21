@@ -15,15 +15,11 @@ class LyricsImmersiveLayer extends StatefulWidget {
     required this.player,
     required this.progress,
     required this.onClose,
-    required this.onDragUpdate,
-    required this.onDragEnd,
   });
 
   final PlayerController player;
   final double progress;
   final VoidCallback onClose;
-  final ValueChanged<double> onDragUpdate;
-  final ValueChanged<double> onDragEnd;
 
   @override
   State<LyricsImmersiveLayer> createState() => _LyricsImmersiveLayerState();
@@ -485,10 +481,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onClose,
-              onVerticalDragUpdate: (details) =>
-                  widget.onDragUpdate(details.primaryDelta ?? 0),
-              onVerticalDragEnd: (details) =>
-                  widget.onDragEnd(details.primaryVelocity ?? 0),
               child: const SizedBox.expand(),
             ),
           ),
