@@ -1,8 +1,6 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
-import 'package:flutter/physics.dart';
-
 import 'package:flutter/material.dart';
 import 'animated_music_player.dart' show AlbumCover;
 import 'big_player_content.dart';
@@ -34,11 +32,13 @@ class DraggableViewState extends State<DraggableView>
   static const double _miniMargin = 0;
   static const double _miniRadius = 12;
   static const double _navBarHeight = 54; // высота NavigationBar в app.dart
+  static const Duration _transitionDuration = Duration(milliseconds: 260);
 
   late final AnimationController _progress;
   late final AnimationController _lyricsProgress;
   late final AnimationController _coverReveal;
   bool _lyricsGestureActive = false;
+  bool _transitionLocked = false;
   final PlayerController _player = PlayerController.instance;
   late PlayerTrack _coverTrack;
   PlayerTrack? _incomingTrack;
@@ -51,7 +51,7 @@ class DraggableViewState extends State<DraggableView>
     super.initState();
     _coverTrack = _player.currentTrack;
     _progress = AnimationController(vsync: this, value: 0);
-    _lyricsProgress = AnimationController(vsync: this, duration: const Duration(milliseconds: 560));
+    _lyricsProgress = AnimationController(vsync: this, duration: _transitionDuration);
     _coverReveal = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
@@ -119,68 +119,164 @@ class DraggableViewState extends State<DraggableView>
   }
 
   Future<void> open() async {
-    if (!mounted) return;
-    widget.onOpenStateChanged?.call(true);
-    await _progress.animateTo(
-      1,
-      duration: const Duration(milliseconds: 260),
-      curve: Curves.easeOutCubic,
-    );
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.value > 0.01) {
+      return;
+    }
+    _transitionLocked = true;
+    try {
+      widget.onOpenStateChanged?.call(true);
+      await _progress.animateTo(
+        1,
+        duration: _transitionDuration,
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      _transitionLocked = false;
+    }
   }
 
   Future<void> close() async {
-    if (!mounted) return;
-    await _progress.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
-    widget.onOpenStateChanged?.call(false);
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.value > 0.01) {
+      return;
+    }
+    _transitionLocked = true;
+    try {
+      await _progress.animateTo(
+        0,
+        duration: _transitionDuration,
+        curve: Curves.easeOutCubic,
+      );
+      if (mounted) widget.onOpenStateChanged?.call(false);
+    } finally {
+      _transitionLocked = false;
+    }
   }
+
   Future<void> openLyrics() async {
-    if (!mounted || _progress.value < .5) return;
-    _lyricsProgress.stop();
-    await _lyricsProgress.animateTo(1, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _progress.value < .5) {
+      return;
+    }
+    _transitionLocked = true;
+    try {
+      await _lyricsProgress.animateTo(
+        1,
+        duration: _transitionDuration,
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      _transitionLocked = false;
+    }
   }
+
   Future<void> closeLyrics() async {
-    if (!mounted) return;
-    _lyricsProgress.stop();
-    await _lyricsProgress.animateTo(0, duration: const Duration(milliseconds: 260), curve: Curves.easeOutCubic);
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.value <= 0) {
+      return;
+    }
+    _transitionLocked = true;
+    try {
+      await _lyricsProgress.animateTo(
+        0,
+        duration: _transitionDuration,
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      _transitionLocked = false;
+    }
   }
+
   void _updateLyricsDrag(double delta) {
-    if (!mounted) return;
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.isAnimating) {
+      return;
+    }
     _lyricsGestureActive = true;
     _lyricsProgress.stop();
     final range = MediaQuery.sizeOf(context).height * .78;
-    if (range > 0) _lyricsProgress.value = (_lyricsProgress.value - delta / range).clamp(0.0, 1.0).toDouble();
+    if (range > 0) {
+      _lyricsProgress.value =
+          (_lyricsProgress.value - delta / range).clamp(0.0, 1.0).toDouble();
+    }
   }
+
   Future<void> _endLyricsDrag(double velocity) async {
-    if (!mounted) return;
-    final target = velocity.abs() > 420 ? (velocity < 0 ? 1.0 : 0.0) : (_lyricsProgress.value > .35 ? 1.0 : 0.0);
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.isAnimating) {
+      _lyricsGestureActive = false;
+      return;
+    }
+    final target = velocity.abs() > 420
+        ? (velocity < 0 ? 1.0 : 0.0)
+        : (_lyricsProgress.value > .35 ? 1.0 : 0.0);
     _lyricsGestureActive = false;
-    _lyricsProgress.stop();
-    final range = MediaQuery.sizeOf(context).height * .78;
-    await _lyricsProgress.animateWith(SpringSimulation(
-      const SpringDescription(mass: 1, stiffness: 270, damping: 29),
-      _lyricsProgress.value, target,
-      range <= 0 ? 0.0 : (velocity / range).clamp(-8.0, 8.0).toDouble(),
-    ));
+    _transitionLocked = true;
+    try {
+      // Use the same fixed transition timing as mini/full player expansion.
+      // A bounded ease-out avoids the long settling tail of the old spring.
+      await _lyricsProgress.animateTo(
+        target,
+        duration: _transitionDuration,
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      _transitionLocked = false;
+    }
   }
+
   void _onDragUpdate(DragUpdateDetails details) {
+    if (_transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.isAnimating) {
+      return;
+    }
     final delta = details.primaryDelta ?? 0;
-    if (_lyricsProgress.value > 0 || (_progress.value > .5 && delta < 0)) {
+    if (_lyricsProgress.value > 0 ||
+        (_progress.value > .5 && delta < 0)) {
       _updateLyricsDrag(delta);
       return;
     }
     final range = MediaQuery.sizeOf(context).height - _miniHeight;
     if (range <= 0) return;
     _progress.stop();
-    _progress.value = (_progress.value - delta / range).clamp(0.0, 1.0).toDouble();
+    _progress.value =
+        (_progress.value - delta / range).clamp(0.0, 1.0).toDouble();
   }
+
   Future<void> _onDragEnd(DragEndDetails details) async {
+    if (_transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.isAnimating) {
+      _lyricsGestureActive = false;
+      return;
+    }
     if (_lyricsGestureActive) {
       await _endLyricsDrag(details.primaryVelocity ?? 0);
       return;
     }
     final velocity = details.primaryVelocity ?? 0;
-    final target = velocity.abs() > 600 ? (velocity < 0 ? 1.0 : 0.0) : (_progress.value > .5 ? 1.0 : 0.0);
-    if (target == 1) { await open(); } else { await close(); }
+    final target = velocity.abs() > 600
+        ? (velocity < 0 ? 1.0 : 0.0)
+        : (_progress.value > .5 ? 1.0 : 0.0);
+    if (target == 1) {
+      await open();
+    } else {
+      await close();
+    }
   }
 
   double _remap(double value, double start, double end) =>
@@ -453,7 +549,7 @@ class DraggableViewState extends State<DraggableView>
                       top: safeTop + 8,
                       left: 8,
                       child: IgnorePointer(
-                        ignoring: t < 0.5,
+                        ignoring: t < 0.5 || lyricsT > 0.01,
                         child: Opacity(
                           opacity: expandedOpacity * (1 - lyricsT),
                           child: _ActionButton(

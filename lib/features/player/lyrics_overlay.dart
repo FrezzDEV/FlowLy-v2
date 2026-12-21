@@ -329,10 +329,15 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   Widget build(BuildContext context) {
     final track = widget.player.currentTrack;
     final top = MediaQuery.paddingOf(context).top;
-    return Opacity(
-      opacity: widget.progress,
-      child: Stack(
-        fit: StackFit.expand,
+    return ClipRect(
+      child: Transform.translate(
+        // Reveal the lyrics layer from below instead of fading the whole page.
+        offset: Offset(
+          0,
+          (1 - widget.progress) * MediaQuery.sizeOf(context).height * .72,
+        ),
+        child: Stack(
+          fit: StackFit.expand,
         children: [
           Positioned.fill(child: _backdrop()),
           Positioned(
@@ -388,7 +393,8 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
               child: const SizedBox.expand(),
             ),
           ),
-        ],
+          ],
+        ),
       ),
     );
   }

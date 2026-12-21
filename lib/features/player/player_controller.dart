@@ -1321,17 +1321,14 @@ class PlayerController extends ChangeNotifier {
           (1 - entry.key / rows.length).clamp(0.0, 1.0).toDouble())
       ).whereType<PlayerTrack>().toList(growable: false);
       if (mapped.isEmpty) return;
-      final seen = <String>{
-        for (final item in _recommendationCandidates)
-          item.deezerId?.toString() ?? '${item.title.toLowerCase()}|${item.artist.toLowerCase()}',
-      };
-      for (final item in mapped) {
-        final key = item.deezerId?.toString() ?? '${item.title.toLowerCase()}|${item.artist.toLowerCase()}';
-        if (seen.add(key)) _recommendationCandidates.insert(0, item);
-      }
-      if (_recommendationCandidates.length > 120) {
-        _recommendationCandidates.removeRange(120, _recommendationCandidates.length);
-      }
+      // The API has already ranked the complete current feed for this
+      // profile and language. Replace the previous server snapshot instead
+      // of retaining stale candidates from an older (e.g. global/Western) feed.
+      // Otherwise old cached tracks can keep a high recommendationAffinity
+      // and outrank the fresh regional recommendations.
+      _recommendationCandidates
+        ..clear()
+        ..addAll(mapped.take(120));
       _refreshRecommendations();
       notifyListeners();
       unawaited(_cacheRecommendationCandidates());
