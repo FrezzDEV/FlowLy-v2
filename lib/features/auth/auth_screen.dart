@@ -146,7 +146,11 @@ class _AuthScreenState extends State<AuthScreen> {
     try {
       await auth.signOut();
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() {
+        _busy = false;
+        _notice = null;
+        _error = null;
+      });
     }
   }
 
