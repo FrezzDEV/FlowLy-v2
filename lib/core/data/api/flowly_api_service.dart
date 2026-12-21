@@ -147,8 +147,8 @@ class FlowLyApiService {
     });
   }
 
-  Future<void> recordPlay(int deezerId) =>
-      recordEvent(deezerId: deezerId, eventType: 'play');
+  Future<void> recordPlay(int deezerId, {String? source}) =>
+      recordEvent(deezerId: deezerId, eventType: 'play', source: source);
 
   Future<void> recordEvent({
     required int deezerId,
