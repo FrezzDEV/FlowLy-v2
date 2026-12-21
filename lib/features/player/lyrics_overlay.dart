@@ -50,10 +50,8 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   void initState() {
     super.initState();
     _positionTicker = createTicker((elapsed) {
-      if (elapsed - _lastPositionCheck < const Duration(milliseconds: 80)) {
-        return;
-      }
-      _lastPositionCheck = elapsed;
+      // Sample the audio clock every frame so the LRC shader does not inherit
+      // the coarse 200 ms cadence of positionStream notifications.
       final position = widget.player.position;
       if (_playbackPosition.value != position) {
         _playbackPosition.value = position;
@@ -157,7 +155,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
       const contentTop = 20.0;
       final target = contentTop +
           (active * _lineExtent) -
-          (_scroll.position.viewportDimension * .35);
+          (_scroll.position.viewportDimension * .5);
       final offset = target
           .clamp(0.0, _scroll.position.maxScrollExtent)
           .toDouble();
@@ -213,8 +211,8 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     List<LyricsLine> lines,
   ) {
     final distance = active < 0 ? 2 : (index - active).abs();
-    final opacity = distance == 0 ? 1.0 : distance == 1 ? .66 : distance == 2 ? .46 : .28;
-    final scale = distance == 0 ? 1.025 : distance == 1 ? .99 : .96;
+    final opacity = distance == 0 ? 1.0 : distance == 1 ? .42 : .16;
+    final scale = distance == 0 ? 1.02 : distance == 1 ? .96 : .93;
     final delay = math.min(index, 12) * .018;
     final entrance = ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
     var fill = index < active ? 1.0 : 0.0;
@@ -223,8 +221,10 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
       final nextMs = index + 1 < lines.length
           ? lines[index + 1].time.inMilliseconds
           : widget.player.currentTrack.duration.inMilliseconds;
-      final endMs = math.min(nextMs, startMs + _fallbackSweepMaxMs);
-      fill = ((position.inMilliseconds - startMs) / math.max(1, endMs - startMs))
+      final effectiveMs = position.inMilliseconds + _lyricsLeadIn.inMilliseconds;
+      final intervalMs = (nextMs - startMs).clamp(200, 60000);
+      final durationMs = math.min(intervalMs, _fallbackSweepMaxMs);
+      fill = ((effectiveMs - startMs) / durationMs)
           .clamp(0.0, 1.0).toDouble();
     }
 
@@ -317,7 +317,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                   final character = String.fromCharCode(rune);
                   final x = positions.isEmpty ? 0.0 : positions[runeIndex];
                   final wave = math.sin((x * 2.4 - fill * 7.0) * math.pi) * .045;
-                  final reached = index < active || (index == active && x <= fill + wave);
+                  final reached = index < active;
                   ({int start, int end})? hiddenRange;
                   for (final range in hiddenRanges) {
                     if (runeIndex >= range.start && runeIndex < range.end) {
@@ -329,10 +329,9 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                       index < active ||
                       (index == active && positions.isNotEmpty &&
                         positions[hiddenRange.end - 1] <= fill + wave);
-                  final color = reached ? Colors.white : const Color(0xFF777777);
                   spans.add(TextSpan(
                     text: parentheticalRevealed ? character : '',
-                    style: TextStyle(color: color),
+                    style: const TextStyle(color: Colors.white),
                   ));
                   runeIndex++;
                 }
@@ -345,12 +344,38 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                     highlightColor: Colors.transparent,
                     child: SizedBox(
                       width: double.infinity,
-                      child: Text.rich(
-                        TextSpan(children: spans),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: baseStyle,
-                      ),
+                      child: index == active
+                          ? ShaderMask(
+                              blendMode: BlendMode.srcIn,
+                              shaderCallback: (bounds) {
+                                const feather = .12;
+                                final p = fill.clamp(0.0, 1.0).toDouble();
+                                final stopEnd = (p + feather).clamp(0.0, 1.0).toDouble();
+                                return LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  colors: const [
+                                    Colors.white,
+                                    Colors.white,
+                                    Color(0x52FFFFFF),
+                                    Color(0x52FFFFFF),
+                                  ],
+                                  stops: [0.0, p, stopEnd, 1.0],
+                                ).createShader(bounds);
+                              },
+                              child: Text.rich(
+                                TextSpan(children: spans),
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
+                                style: baseStyle,
+                              ),
+                            )
+                          : Text.rich(
+                              TextSpan(children: spans),
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: baseStyle,
+                            ),
                     ),
                   ),
                 );
