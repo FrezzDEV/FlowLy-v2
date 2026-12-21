@@ -242,7 +242,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
 
     // Hide ad-libs/backing vocals in parentheses until their line starts.
     final revealParentheses = index <= active;
-    final parts = line.text.split(RegExp(r'(\\([^)]*\\))'));
+    final parts = line.text.split(RegExp(r'(\([^)]*\))'));
     final spans = <TextSpan>[];
     for (final part in parts) {
       if (part.isEmpty) continue;
