@@ -643,22 +643,11 @@ class _BigPlayerContentState extends State<BigPlayerContent>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onOpenLyrics,
-              onVerticalDragUpdate: (details) =>
-                  widget.onLyricsDragUpdate(details.primaryDelta ?? 0),
-              onVerticalDragEnd: (details) =>
-                  widget.onLyricsDragEnd(details.primaryVelocity ?? 0),
               child: const SizedBox(
                 width: double.infinity,
                 height: 64,
                 child: Center(
-                  child: Text(
-                    'Текст',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                  child: _LyricsLetterButton(),
                 ),
               ),
             ),
@@ -1126,4 +1115,33 @@ class _DeleteDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+class _LyricsLetterButton extends StatelessWidget {
+  const _LyricsLetterButton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Текст песни',
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xFF24262B),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: const Text(
+            'Т',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+              height: 1,
+              letterSpacing: -1.2,
+            ),
+          ),
+        ),
+      );
 }
