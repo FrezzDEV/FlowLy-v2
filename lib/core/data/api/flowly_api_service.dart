@@ -262,7 +262,7 @@ class FlowLyApiService {
             .where((event) =>
                 !processedIds.contains(event['event_id']) &&
                 !unresolvedIds.contains(event['event_id']))
-            .toList(growable: false);
+            .toList();
         final currentIds = remaining.map((event) => event['event_id']).toSet();
         remaining.addAll(unprocessedBatch.where(
           (event) => !currentIds.contains(event['event_id']),
