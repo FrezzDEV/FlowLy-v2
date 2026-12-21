@@ -1041,6 +1041,7 @@ class PlayerController extends ChangeNotifier {
 
     final playlist = _playlists[index];
     final updatedTracks = [...playlist.tracks];
+    final addedTracks = <PlayerTrack>[];
     var addedCount = 0;
     for (final originalTrack in tracks) {
       if (updatedTracks.any((item) => _sameTrack(item, originalTrack))) continue;
@@ -1048,6 +1049,7 @@ class PlayerController extends ChangeNotifier {
           ? await _cacheTrackArtwork(originalTrack)
           : originalTrack;
       updatedTracks.add(track);
+      addedTracks.add(track);
       addedCount++;
     }
     if (addedCount == 0) return 0;
@@ -1055,7 +1057,18 @@ class PlayerController extends ChangeNotifier {
     final updatedPlaylists = [..._playlists];
     updatedPlaylists[index] = playlist.copyWith(tracks: updatedTracks);
     _playlists = updatedPlaylists;
-    if (playlistId == favoritesPlaylistId) _refreshRecommendations();
+    if (playlistId == favoritesPlaylistId) {
+      _refreshRecommendations();
+    }
+    if (playlistId != downloadsPlaylistId) {
+      for (final track in addedTracks) {
+        if (track.deezerId == null) continue;
+        unawaited(FlowLyApiService.instance.recordEvent(
+          deezerId: track.deezerId!,
+          eventType: playlistId == favoritesPlaylistId ? 'like' : 'playlist_add',
+        ));
+      }
+    }
     notifyListeners();
     await _persistPlaylists();
     return addedCount;
