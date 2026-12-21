@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/theme/flowly_accent.dart';
 import '../../core/ui/flowly_skeleton.dart';
@@ -19,6 +20,21 @@ class PlaylistDetailScreen extends StatelessWidget {
 
   final String playlistId;
   final GlobalKey? backButtonKey;
+
+  Future<void> _sharePlaylist(
+    BuildContext context,
+    MusicPlaylist playlist,
+  ) async {
+    final tracks = playlist.tracks
+        .map((track) => '${track.title} — ${track.artist}')
+        .join('\n');
+    final text = tracks.isEmpty
+        ? 'Плейлист «${playlist.name}» в FlowLy'
+        : 'Плейлист «${playlist.name}» в FlowLy\n\n$tracks';
+    await SharePlus.instance.share(
+      ShareParams(title: playlist.name, text: text),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +108,23 @@ class PlaylistDetailScreen extends StatelessWidget {
             backgroundColor: const Color(0xFF08090B),
             surfaceTintColor: Colors.transparent,
             actions: [
-              if (!playlist.isSystem)
+              if (!playlist.isSystem) ...[
+                IconButton(
+                  tooltip: 'Поделиться плейлистом',
+                  onPressed: () => _sharePlaylist(context, playlist),
+                  icon: const Icon(Icons.share_rounded),
+                ),
+                IconButton(
+                  tooltip: playlist.isBookmarked
+                      ? 'Убрать из закладок'
+                      : 'Сохранить в закладки',
+                  onPressed: () => controller.togglePlaylistBookmark(playlistId),
+                  icon: Icon(
+                    playlist.isBookmarked
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Изменить плейлист',
                   onPressed: () async {
@@ -100,6 +132,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                   },
                   icon: const Icon(Icons.edit_rounded),
                 ),
+              ],
             ],
           ),
           body: SafeArea(
@@ -274,7 +307,10 @@ class PlaylistDetailScreen extends StatelessWidget {
                               ),
                             ),
                             if (!isDownloads)
-                              FilledButton.icon(
+                              IconButton(
+                                tooltip: allTracksDownloaded
+                                    ? 'Все треки уже загружены'
+                                    : 'Скачать плейлист',
                                 onPressed: playlist.tracks.isEmpty || allTracksDownloaded
                                     ? null
                                     : () async {
@@ -284,19 +320,10 @@ class PlaylistDetailScreen extends StatelessWidget {
                                           SnackBar(content: Text('Не удалось скачать: ${failures.length} трек(ов).')),
                                         );
                                       },
-                              icon: const Icon(Icons.download_rounded, size: 18),
-                              label: const Text('Скачать все'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: FlowLyAccent.color,
-                                foregroundColor:
-                                    FlowLyAccent.color.computeLuminance() > .55
-                                        ? const Color(0xFF11130D)
-                                        : Colors.white,
-                                disabledBackgroundColor:
-                                    const Color(0xFF282A2F),
-                                disabledForegroundColor: Colors.white38,
+                                icon: const Icon(Icons.download_rounded, size: 23),
+                                color: FlowLyAccent.color,
+                                disabledColor: Colors.white30,
                               ),
-                            ),
                           ],
                         ),
                         if (!isDownloads && playlist.tracks.isNotEmpty)
