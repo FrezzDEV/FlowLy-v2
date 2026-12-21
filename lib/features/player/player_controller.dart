@@ -1381,20 +1381,29 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _playNextFromQueue() async {
-    if (_playQueue.isEmpty) return;
-    final currentIndex = _playQueue.indexWhere(
-      (item) => _sameTrack(item, _currentTrack),
+    final currentTrack = _currentTrack;
+    var currentIndex = _playQueue.indexWhere(
+      (item) => _sameTrack(item, currentTrack),
     );
-    // Never restart from index zero when the current track is absent from a
-    // stale queue snapshot.
-    if (currentIndex < 0) return;
-    final nextIndex = currentIndex + 1;
-    if (nextIndex >= _playQueue.length) {
+
+    // The radio request starts in the background when a track is selected.
+    // If the user skips before it finishes, wait for a fresh track-specific
+    // radio result instead of silently doing nothing.
+    if (currentIndex < 0 || currentIndex + 1 >= _playQueue.length) {
+      await _loadTrackRecommendations(currentTrack);
+      if (!_sameTrack(_currentTrack, currentTrack)) return;
+      currentIndex = _playQueue.indexWhere(
+        (item) => _sameTrack(item, currentTrack),
+      );
+    }
+
+    // Do not jump to an unrelated global chart or restart at queue index zero.
+    if (currentIndex < 0 || currentIndex + 1 >= _playQueue.length) {
       _progress = 1;
       notifyListeners();
       return;
     }
-    await _playTrack(_playQueue[nextIndex], preserveQueue: true);
+    await _playTrack(_playQueue[currentIndex + 1], preserveQueue: true);
   }
 
   String? _takePrefetchedAudioFile(PlayerTrack track) {
