@@ -538,6 +538,7 @@ class DraggableViewState extends State<DraggableView>
                         child: Opacity(
                           opacity: expandedOpacity,
                           child: GestureDetector(
+                          key: const ValueKey('player_save_track_to_playlist'),
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
                             if (lyricsT > .5) { closeLyrics(); }
