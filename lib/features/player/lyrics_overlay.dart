@@ -315,36 +315,36 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                   );
                 }
 
-                final hiddenRanges = <({int start, int end})>[];
-                for (final match in RegExp(r'\([^)]*\)').allMatches(plain)) {
-                  final startRune = plain.substring(0, match.start).runes.length;
-                  final endRune = plain.substring(0, match.end).runes.length;
-                  hiddenRanges.add((start: startRune, end: endRune));
-                }
+                // LRC не даёт тайминги отдельных слов, поэтому создаём
+                // мягкую границу волны по координате каждого символа.
+                // Цвет символа плавно смешивается от серого к белому:
+                // буква не переключается целиком в один кадр.
+                const edgeWidth = .12;
                 final spans = <TextSpan>[];
                 var runeIndex = 0;
                 for (final rune in plain.runes) {
                   final character = String.fromCharCode(rune);
                   final x = positions.isEmpty ? 0.0 : positions[runeIndex];
-                  ({int start, int end})? hiddenRange;
-                  for (final range in hiddenRanges) {
-                    if (runeIndex >= range.start && runeIndex < range.end) {
-                      hiddenRange = range;
-                      break;
-                    }
+                  final double reveal;
+                  if (index < active) {
+                    reveal = 1;
+                  } else if (index > active || positions.isEmpty) {
+                    reveal = 0;
+                  } else {
+                    final linear = ((fill + edgeWidth - x) / edgeWidth)
+                        .clamp(0.0, 1.0).toDouble();
+                    // Smoothstep removes the hard edge and gives the
+                    // white wave a soft, blur-like transition.
+                    reveal = linear * linear * (3 - 2 * linear);
                   }
-                  final parentheticalRevealed = hiddenRange == null ||
-                      index < active ||
-                      (index == active && positions.isNotEmpty &&
-                        positions[hiddenRange.end - 1] <= fill);
-                  final reached = index < active ||
-                      (index == active && positions.isNotEmpty &&
-                          positions[runeIndex] <= fill);
+                  final color = Color.lerp(
+                    const Color(0xFF777777),
+                    Colors.white,
+                    reveal,
+                  )!;
                   spans.add(TextSpan(
-                    text: parentheticalRevealed ? character : '',
-                    style: TextStyle(
-                      color: reached ? Colors.white : const Color(0xFF777777),
-                    ),
+                    text: character,
+                    style: TextStyle(color: color),
                   ));
                   runeIndex++;
                 }
