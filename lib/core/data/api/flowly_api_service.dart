@@ -145,6 +145,18 @@ class FlowLyApiService {
     await _secureStorage.write(key: _accessTokenKey, value: _accessToken!);
     await _secureStorage.write(key: _accountModeKey, value: 'account');
     final preferences = await SharedPreferences.getInstance();
+    final deviceId = preferences.getString(_deviceIdKey);
+    final deviceSecret = await _secureStorage.read(key: _deviceSecretKey);
+    if (deviceId != null && deviceSecret != null) {
+      final mergeResponse = await http.post(
+        _uri('/auth/merge-anonymous'),
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({'device_id': deviceId, 'device_secret': deviceSecret}),
+      ).timeout(const Duration(seconds: 20));
+      if (mergeResponse.statusCode != 200) {
+        throw FlowLyApiException('Guest history merge HTTP ${mergeResponse.statusCode}');
+      }
+    }
     await preferences.remove(_pendingEventsKey);
   }
 
