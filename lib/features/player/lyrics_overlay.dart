@@ -235,7 +235,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
       height: 1.22,
       fontWeight: distance == 0 ? FontWeight.w700 : FontWeight.w600,
     );
-    final totalDuration = math.max(1, widget.player.currentTrack.duration.inMilliseconds);
+    final totalDuration = math.max(1, widget.player.currentPlaybackDuration.inMilliseconds);
     final seekFraction = (line.time.inMilliseconds / totalDuration).clamp(0.0, 1.0).toDouble();
 
     return Opacity(
