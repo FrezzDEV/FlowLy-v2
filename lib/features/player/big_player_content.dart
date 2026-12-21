@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/data/api/flowly_api_service.dart';
 import 'player_controller.dart';
 import 'vertical_track_label.dart';
 
@@ -427,6 +428,46 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     );
   }
 
+  Future<void> _reportCurrentTrackAsAi() async {
+    final deezerId = _track.playerTrack.deezerId;
+    if (deezerId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF202329),
+        title: const Text('Пожаловаться на ИИ-трек'),
+        content: const Text(
+          'Отправить команде FlowLy жалобу на возможную ИИ-генерацию этого трека?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await FlowLyApiService.instance.reportAiTrack(deezerId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Жалоба отправлена')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось отправить жалобу')),
+        );
+      }
+    }
+  }
+
   void _seek(double value) {
     _t = (value * _durationSeconds).clamp(0.0, _durationSeconds).toDouble();
     _shown = _t;
@@ -547,6 +588,23 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                     : const Duration(milliseconds: 200),
                 ink: ink,
                 onTap: _onLikeTap,
+              ),
+              PopupMenuButton<String>(
+                tooltip: 'Дополнительные действия',
+                icon: const Icon(Icons.more_horiz_rounded, color: Colors.white70),
+                color: const Color(0xFF24262B),
+                onSelected: (value) {
+                  if (value == 'report_ai') {
+                    unawaited(_reportCurrentTrackAsAi());
+                  }
+                },
+                itemBuilder: (_) => [
+                  if (_track.playerTrack.deezerId != null)
+                    const PopupMenuItem(
+                      value: 'report_ai',
+                      child: Text('Пожаловаться: ИИ-трек'),
+                    ),
+                ],
               ),
             ],
           ),
