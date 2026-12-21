@@ -157,7 +157,11 @@ class FlowLyApiService {
     await _secureStorage.delete(key: _accessTokenKey);
     await _secureStorage.delete(key: _accountModeKey);
     _accessToken = null;
-    await initializeAnonymous();
+    try {
+      await initializeAnonymous().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // The next authenticated request retries guest initialization.
+    }
   }
 
   Future<void> upgradeAnonymous({
