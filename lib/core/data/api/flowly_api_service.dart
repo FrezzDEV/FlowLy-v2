@@ -14,6 +14,7 @@ class FlowLyApiService {
   static const _deviceIdKey = 'flowly.api.device_id.v1';
   static const _deviceSecretKey = 'flowly.api.device_secret.v1';
   static const _accessTokenKey = 'flowly.api.access_token.v1';
+  static const _accountModeKey = 'flowly.api.account_mode.v1';
   static const _pendingEventsKey = 'flowly.api.pending_events.v1';
 
   static const _secureStorage = FlutterSecureStorage();
@@ -55,11 +56,26 @@ class FlowLyApiService {
 
   /// Creates or restores a stable anonymous profile for this installation.
   /// The device secret stays local; only its SHA-256 digest is stored by API.
-  Future<void> initializeAnonymous() {
-    if (!isConfigured || isAuthenticated) return Future<void>.value();
-    return _authFuture ??= _initializeAnonymous().whenComplete(() {
+  Future<void> initializeAnonymous() async {
+    if (!isConfigured || isAuthenticated) return;
+    final accountMode = await _secureStorage.read(key: _accountModeKey);
+    if (accountMode == 'account') {
+      // An authenticated account uses its persisted JWT. If it expires, the
+      // user can sign in again; never silently switch them to a guest profile.
+      _accessToken = await _secureStorage.read(key: _accessTokenKey);
+      return;
+    }
+    if (_authFuture != null) {
+      await _authFuture;
+      return;
+    }
+    final auth = _initializeAnonymous();
+    _authFuture = auth;
+    try {
+      await auth;
+    } finally {
       _authFuture = null;
-    });
+    }
   }
 
   Future<void> _initializeAnonymous() async {
@@ -92,8 +108,55 @@ class FlowLyApiService {
   }
 
   Future<void> _renewAnonymousToken() async {
+    final accountMode = await _secureStorage.read(key: _accountModeKey);
+    if (accountMode == 'account') {
+      _accessToken = await _secureStorage.read(key: _accessTokenKey);
+      return;
+    }
     _accessToken = null;
     await _secureStorage.delete(key: _accessTokenKey);
+    await initializeAnonymous();
+  }
+
+  Future<void> login({
+    required String email,
+    required String password,
+  }) async {
+    if (!isConfigured) throw const FlowLyApiException('FlowLy API is not configured');
+    try {
+      await flushEvents().timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Login can continue; unresolved guest events are discarded after success.
+    }
+    final response = await http.post(
+      _uri('/auth/login'),
+      headers: const {'Accept': 'application/json'},
+      body: {'username': email, 'password': password},
+    ).timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('FlowLy API login HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['access_token'] is! String) {
+      throw const FlowLyApiException('Invalid FlowLy login response');
+    }
+    _accessToken = decoded['access_token'] as String;
+    await _secureStorage.write(key: _accessTokenKey, value: _accessToken!);
+    await _secureStorage.write(key: _accountModeKey, value: 'account');
+    final preferences = await SharedPreferences.getInstance();
+    await preferences.remove(_pendingEventsKey);
+  }
+
+  Future<void> resetToAnonymous() async {
+    if (!isConfigured) return;
+    final preferences = await SharedPreferences.getInstance();
+    // Pending events must never leak from one signed-in user to another.
+    await preferences.remove(_pendingEventsKey);
+    await preferences.remove(_deviceIdKey);
+    await _secureStorage.delete(key: _deviceSecretKey);
+    await _secureStorage.delete(key: _accessTokenKey);
+    await _secureStorage.delete(key: _accountModeKey);
+    _accessToken = null;
     await initializeAnonymous();
   }
 
@@ -112,6 +175,7 @@ class FlowLyApiService {
     if (response.statusCode != 200) {
       throw FlowLyApiException('Account upgrade HTTP ${response.statusCode}: ${response.body}');
     }
+    await _secureStorage.write(key: _accountModeKey, value: 'account');
   }
 
   Future<Map<String, dynamic>> fetchSimilarData(int deezerId) {
