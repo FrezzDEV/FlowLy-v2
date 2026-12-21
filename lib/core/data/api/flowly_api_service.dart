@@ -64,11 +64,13 @@ class FlowLyApiService {
   Future<void> _initializeAnonymous() async {
     final preferences = await SharedPreferences.getInstance();
     var deviceId = preferences.getString(_deviceIdKey);
-    var deviceSecret = await _secureStorage.read(key: _deviceSecretKey);
-    if (deviceId == null || deviceSecret == null) {
+    if (deviceId == null) {
       deviceId = _newUuid();
-      deviceSecret = _randomHex(32);
       await preferences.setString(_deviceIdKey, deviceId);
+    }
+    var deviceSecret = await _secureStorage.read(key: _deviceSecretKey);
+    if (deviceSecret == null) {
+      deviceSecret = _randomHex(32);
       await _secureStorage.write(key: _deviceSecretKey, value: deviceSecret);
     }
 
