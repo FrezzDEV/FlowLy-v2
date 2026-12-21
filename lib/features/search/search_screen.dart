@@ -4,8 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
+import '../../core/data/lyrics/lrclib_service.dart';
 import '../../core/data/api/flowly_api_service.dart';
 import '../player/player_controller.dart';
+
+enum _SearchMode { tracks, artists, albums, lyrics }
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -19,6 +22,9 @@ class _SearchScreenState extends State<SearchScreen> {
   final _resultsScrollController = ScrollController();
   Timer? _debounce;
   List<DeezerTrackData> _results = const [];
+  List<Map<String, dynamic>> _artistResults = const [];
+  List<Map<String, dynamic>> _albumResults = const [];
+  _SearchMode _searchMode = _SearchMode.tracks;
   bool _loading = false;
   String? _error;
   int _request = 0;
@@ -50,6 +56,8 @@ class _SearchScreenState extends State<SearchScreen> {
       _request++;
       setState(() {
         _results = const [];
+        _artistResults = const [];
+        _albumResults = const [];
         _activeQuery = '';
         _offset = 0;
         _hasMore = false;
@@ -63,28 +71,57 @@ class _SearchScreenState extends State<SearchScreen> {
     _debounce = Timer(const Duration(milliseconds: 350), () async {
       _activeQuery = query;
       _offset = 0;
-      _hasMore = true;
+      _hasMore = _searchMode == _SearchMode.tracks;
       setState(() {
         _results = const [];
+        _artistResults = const [];
+        _albumResults = const [];
         _loading = true;
         _loadingMore = false;
         _error = null;
       });
       if (recordHistory) unawaited(_player.recordSearchQuery(query));
       try {
-        final results = await DeezerService.instance.searchTracks(
-          query,
-          limit: _pageSize,
-          offset: 0,
-        );
-        if (!mounted || requestId != _request) return;
-        setState(() {
-          _results = results;
-          _offset = results.length;
-          _hasMore = results.length == _pageSize;
-          _loading = false;
-        });
-        WidgetsBinding.instance.addPostFrameCallback((_) => _onResultsScroll());
+        if (_searchMode == _SearchMode.artists) {
+          final results = await DeezerService.instance.searchArtists(query);
+          if (!mounted || requestId != _request) return;
+          setState(() { _artistResults = results; _loading = false; });
+        } else if (_searchMode == _SearchMode.albums) {
+          final results = await DeezerService.instance.searchAlbums(query);
+          if (!mounted || requestId != _request) return;
+          setState(() { _albumResults = results; _loading = false; });
+        } else if (_searchMode == _SearchMode.lyrics) {
+          final hits = await LrclibService.instance.search(query, limit: 16);
+          final futures = hits.map((hit) async {
+            final title = (hit['trackName'] ?? '').toString();
+            final artist = (hit['artistName'] ?? '').toString();
+            if (title.isEmpty || artist.isEmpty) return <DeezerTrackData>[];
+            return DeezerService.instance.searchTracks('$title $artist', limit: 3);
+          });
+          final pages = await Future.wait(futures);
+          final unique = <int>{};
+          final results = pages.expand((page) => page)
+              .where((track) => unique.add(track.id)).take(_pageSize).toList();
+          if (!mounted || requestId != _request) return;
+          setState(() {
+            _results = results;
+            _offset = results.length;
+            _hasMore = false;
+            _loading = false;
+          });
+        } else {
+          final results = await DeezerService.instance.searchTracks(
+            query, limit: _pageSize, offset: 0,
+          );
+          if (!mounted || requestId != _request) return;
+          setState(() {
+            _results = results;
+            _offset = results.length;
+            _hasMore = results.length == _pageSize;
+            _loading = false;
+          });
+          WidgetsBinding.instance.addPostFrameCallback((_) => _onResultsScroll());
+        }
       } catch (_) {
         if (!mounted || requestId != _request) return;
         setState(() {
@@ -95,8 +132,40 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  Future<void> _openArtist(Map<String, dynamic> artist) async {
+    final id = artist['id'];
+    if (id is! num) return;
+    setState(() { _loading = true; _error = null; _searchMode = _SearchMode.tracks; });
+    try {
+      final tracks = await DeezerService.instance.fetchArtistTracks(id.toInt());
+      if (!mounted) return;
+      setState(() { _results = tracks; _loading = false; _hasMore = false; });
+    } catch (_) {
+      if (mounted) setState(() { _loading = false; _error = 'Не удалось загрузить треки исполнителя'; });
+    }
+  }
+
+  Future<void> _openAlbum(Map<String, dynamic> album) async {
+    final id = album['id'];
+    if (id is! num) return;
+    setState(() { _loading = true; _error = null; _searchMode = _SearchMode.tracks; });
+    try {
+      final tracks = await DeezerService.instance.fetchAlbumTracks(id.toInt());
+      if (!mounted) return;
+      setState(() { _results = tracks; _loading = false; _hasMore = false; });
+    } catch (_) {
+      if (mounted) setState(() { _loading = false; _error = 'Не удалось загрузить альбом'; });
+    }
+  }
+
+  void _selectSearchMode(_SearchMode mode) {
+    if (_searchMode == mode) return;
+    setState(() => _searchMode = mode);
+    if (_controller.text.trim().isNotEmpty) _search(_controller.text);
+  }
+
   void _onResultsScroll() {
-    if (!_resultsScrollController.hasClients || _loading || _loadingMore || !_hasMore) {
+    if (_searchMode != _SearchMode.tracks || !_resultsScrollController.hasClients || _loading || _loadingMore || !_hasMore) {
       return;
     }
     final position = _resultsScrollController.position;
@@ -106,7 +175,7 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _loadMore() async {
-    if (_loading || _loadingMore || !_hasMore || _activeQuery.isEmpty) return;
+    if (_searchMode != _SearchMode.tracks || _loading || _loadingMore || !_hasMore || _activeQuery.isEmpty) return;
     final query = _activeQuery;
     final requestId = _request;
     final offset = _offset;
@@ -278,6 +347,23 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       );
 
+  Widget _modeChip(String label, _SearchMode mode) => Padding(
+        padding: const EdgeInsets.only(right: 8),
+        child: ChoiceChip(
+          label: Text(label),
+          selected: _searchMode == mode,
+          onSelected: (_) => _selectSearchMode(mode),
+          selectedColor: Colors.white,
+          backgroundColor: const Color(0xFF202329),
+          labelStyle: TextStyle(
+            color: _searchMode == mode ? Colors.black : Colors.white70,
+            fontWeight: FontWeight.w600,
+          ),
+          side: BorderSide.none,
+          showCheckmark: false,
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: _player.searchHistoryRevision,
@@ -293,7 +379,12 @@ class _SearchScreenState extends State<SearchScreen> {
                   textInputAction: TextInputAction.search,
                   onSubmitted: (value) => _search(value, recordHistory: true),
                   decoration: InputDecoration(
-                    hintText: 'Треки, исполнители, альбомы',
+                    hintText: switch (_searchMode) {
+                      _SearchMode.tracks => 'Название трека',
+                      _SearchMode.artists => 'Имя исполнителя',
+                      _SearchMode.albums => 'Название альбома',
+                      _SearchMode.lyrics => 'Строка из песни',
+                    },
                     prefixIcon: const Icon(Icons.search_rounded),
                     suffixIcon: IconButton(
                       onPressed: () {
@@ -308,6 +399,18 @@ class _SearchScreenState extends State<SearchScreen> {
                       borderRadius: BorderRadius.circular(16),
                       borderSide: BorderSide.none,
                     ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _modeChip('Треки', _SearchMode.tracks),
+                      _modeChip('Артисты', _SearchMode.artists),
+                      _modeChip('Альбомы', _SearchMode.albums),
+                      _modeChip('По тексту', _SearchMode.lyrics),
+                    ],
                   ),
                 ),
                 if (_bestCompletion != null)
@@ -424,6 +527,44 @@ class _SearchScreenState extends State<SearchScreen> {
                     child: Center(
                       child: Text(_error!, textAlign: TextAlign.center,
                           style: const TextStyle(color: Colors.white60)),
+                    ),
+                  )
+                else if (_searchMode == _SearchMode.artists && _artistResults.isNotEmpty)
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: _artistResults.length,
+                      itemBuilder: (context, index) {
+                        final item = _artistResults[index];
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const CircleAvatar(backgroundColor: Color(0xFF252830), child: Icon(Icons.person_outline)),
+                          title: Text((item['name'] ?? '').toString()),
+                          subtitle: const Text('Исполнитель', style: TextStyle(color: Colors.white54)),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => _openArtist(item),
+                        );
+                      },
+                    ),
+                  )
+                else if (_searchMode == _SearchMode.albums && _albumResults.isNotEmpty)
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: _albumResults.length,
+                      itemBuilder: (context, index) {
+                        final item = _albumResults[index];
+                        final artist = item['artist'] is Map ? (item['artist']['name'] ?? '').toString() : '';
+                        final cover = (item['cover_medium'] ?? item['cover'] ?? '').toString();
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: cover.isEmpty
+                              ? const SizedBox(width: 50, height: 50, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.album_outlined)))
+                              : ClipRRect(borderRadius: BorderRadius.circular(8), child: CachedNetworkImage(imageUrl: cover, width: 50, height: 50, fit: BoxFit.cover)),
+                          title: Text((item['title'] ?? '').toString()),
+                          subtitle: Text(artist, style: const TextStyle(color: Colors.white54)),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: () => _openAlbum(item),
+                        );
+                      },
                     ),
                   )
                 else if (_results.isEmpty)
