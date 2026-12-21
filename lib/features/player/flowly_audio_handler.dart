@@ -18,6 +18,9 @@ Future<void> initFlowLyAudioService() async {
       androidStopForegroundOnPause: true,
       androidShowNotificationBadge: false,
       androidNotificationIcon: 'drawable/ic_stat_flowly',
+      // Обложка уходит в MediaSession и шторку: 1000px там не нужны.
+      artDownscaleWidth: 512,
+      artDownscaleHeight: 512,
     ),
   );
 }
@@ -27,8 +30,6 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
     _controller.addListener(_syncFromController);
     _syncFromController();
   }
-
-  static const String actionToggleFavorite = 'toggle_favorite';
 
   final PlayerController _controller;
   String? _lastMediaId;
@@ -69,6 +70,7 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
     if (mediaChanged || _lastDurationSeconds != duration.inSeconds) {
       _lastMediaId = id;
       _lastDurationSeconds = duration.inSeconds;
+      final localArtwork = track.localArtworkPath;
       final artwork = track.imageUrl;
       mediaItem.add(MediaItem(
         id: id,
@@ -76,7 +78,11 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
         artist: track.artist,
         album: track.album.isNotEmpty ? track.album : 'FlowLy',
         duration: duration > Duration.zero ? duration : null,
-        artUri: artwork == null || artwork.isEmpty ? null : Uri.tryParse(artwork),
+        artUri: localArtwork != null && localArtwork.isNotEmpty
+            ? Uri.file(localArtwork)
+            : artwork == null || artwork.isEmpty
+                ? null
+                : Uri.tryParse(artwork),
         extras: <String, dynamic>{'isFavorite': favorite},
       ));
     }
@@ -108,13 +114,15 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
           label: 'Следующий трек',
           action: MediaAction.skipToNext,
         ),
-        MediaControl.custom(
+        // audio_service не выводит custom actions в уведомление (только в
+        // PlaybackState для Android 13+), поэтому «сердце» занимает слот
+        // fastForward: он виден и на Android 10, и на 13+.
+        MediaControl(
           androidIcon: favorite
               ? 'drawable/ic_flowly_favorite'
               : 'drawable/ic_flowly_favorite_border',
           label: favorite ? 'Убрать из избранного' : 'Нравится',
-          name: actionToggleFavorite,
-          extras: <String, dynamic>{'isFavorite': favorite},
+          action: MediaAction.fastForward,
         ),
       ],
       systemActions: const <MediaAction>{
@@ -183,17 +191,11 @@ class FlowLyAudioHandler extends BaseAudioHandler with SeekHandler {
     await super.stop();
   }
 
+  /// Кнопка «сердце» в уведомлении (см. комментарий к controls).
   @override
-  Future<dynamic> customAction(
-    String name, [
-    Map<String, dynamic>? extras,
-  ]) async {
-    if (name == actionToggleFavorite) {
-      _controller.toggleFavorite();
-      _syncFromController();
-      return <String, dynamic>{'isFavorite': _controller.isFavorite};
-    }
-    return super.customAction(name, extras);
+  Future<void> fastForward() async {
+    _controller.toggleFavorite();
+    _syncFromController();
   }
 
   @override
