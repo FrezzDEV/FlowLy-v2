@@ -389,7 +389,7 @@ class FlowLyApiService {
     await initializeAnonymous();
     if (!isAuthenticated) return const <Map<String, dynamic>>[];
     final response = await http.get(_uri('/recommendations/discover', {'limit': '$limit'}),
-        headers: _headers).timeout(const Duration(seconds: 20));
+        headers: _headers).timeout(const Duration(seconds: 45));
     if (response.statusCode != 200) {
       throw FlowLyApiException('Discovery feed HTTP ${response.statusCode}');
     }
