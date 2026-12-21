@@ -171,11 +171,19 @@ class FlowLyApiService {
   }) async {
     await initializeAnonymous();
     if (!isAuthenticated) throw const FlowLyApiException('Not authenticated');
-    final response = await http.post(
+    var response = await http.post(
       _uri('/auth/upgrade'),
       headers: {..._headers, 'Content-Type': 'application/json'},
       body: jsonEncode({'email': email, 'username': username, 'password': password}),
     ).timeout(const Duration(seconds: 15));
+    if (response.statusCode == 401) {
+      await _renewAnonymousToken();
+      response = await http.post(
+        _uri('/auth/upgrade'),
+        headers: {..._headers, 'Content-Type': 'application/json'},
+        body: jsonEncode({'email': email, 'username': username, 'password': password}),
+      ).timeout(const Duration(seconds: 15));
+    }
     if (response.statusCode != 200) {
       throw FlowLyApiException('Account upgrade HTTP ${response.statusCode}: ${response.body}');
     }
