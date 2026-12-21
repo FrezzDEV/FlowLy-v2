@@ -364,7 +364,7 @@ class FlowLyApiService {
     var response = await http.get(_uri('/recommendations/feed', {
       'limit': '$limit',
       'offset': '$offset',
-    }), headers: _headers).timeout(const Duration(seconds: 45));
+    }), headers: _headers).timeout(const Duration(seconds: 60));
     if (response.statusCode == 401) {
       await _renewAnonymousToken();
       response = await http.get(_uri('/recommendations/feed', {
