@@ -376,16 +376,20 @@ void main() {
     await pumpUi(tester);
 
     expect(find.text('Тест загрузки всех треков'), findsOneWidget);
-    expect(find.text('Скачать все'), findsOneWidget);
+    expect(find.byTooltip('Скачать плейлист'), findsOneWidget);
     expect(find.text('Midnight Flow'), findsOneWidget);
     expect(find.text('Afterlife'), findsOneWidget);
-    final button = tester.widget<FilledButton>(
+    final button = tester.widget<IconButton>(
       find.ancestor(
-        of: find.text('Скачать все'),
-        matching: find.byType(FilledButton),
+        of: find.byTooltip('Скачать плейлист'),
+        matching: find.byType(IconButton),
       ).first,
     );
     expect(button.onPressed, isNotNull);
+    expect(
+      (button.icon as Icon).icon,
+      Icons.download_rounded,
+    );
     expect(find.text('Скачано'), findsNothing);
   });
 
