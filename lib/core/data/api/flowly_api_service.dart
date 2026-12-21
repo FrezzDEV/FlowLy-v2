@@ -430,7 +430,7 @@ class FlowLyApiService {
       'limit': '$limit',
       'language': language,
     }),
-        headers: _headers).timeout(const Duration(seconds: 20));
+        headers: _headers).timeout(const Duration(seconds: 45));
     if (response.statusCode != 200) {
       throw FlowLyApiException('Track radio HTTP ${response.statusCode}');
     }
