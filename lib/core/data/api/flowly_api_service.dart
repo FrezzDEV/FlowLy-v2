@@ -248,23 +248,24 @@ class FlowLyApiService {
       final processedIds = (result['processed_event_ids'] is List
           ? (result['processed_event_ids'] as List).whereType<String>().toSet()
           : <String>{});
-      if (processedIds.isEmpty) return; // Keep unknown catalog IDs for a later retry.
-      final unprocessedBatch = batch
-          .where((event) => !processedIds.contains(event['event_id']))
-          .toList(growable: false);
+      final unknownIds = (result['unknown_event_ids'] is List
+          ? (result['unknown_event_ids'] as List).whereType<String>().toSet()
+          : <String>{});
+      if (processedIds.isEmpty && unknownIds.isEmpty) return;
       late List<Map<String, dynamic>> updatedPending;
       await _serializeEventQueue(() async {
         final current = _readPendingEvents(preferences.getString(_pendingEventsKey));
-        final unresolvedIds = unprocessedBatch
-            .map((event) => event['event_id'])
-            .toSet();
+        final unresolved = current
+            .where((event) => unknownIds.contains(event['event_id']))
+            .toList(growable: false);
+        final unresolvedIds = unresolved.map((event) => event['event_id']).toSet();
         final remaining = current
             .where((event) =>
                 !processedIds.contains(event['event_id']) &&
                 !unresolvedIds.contains(event['event_id']))
             .toList();
         final currentIds = remaining.map((event) => event['event_id']).toSet();
-        remaining.addAll(unprocessedBatch.where(
+        remaining.addAll(unresolved.where(
           (event) => !currentIds.contains(event['event_id']),
         ));
         // Move unresolved catalog IDs behind later events so one unavailable
@@ -273,6 +274,7 @@ class FlowLyApiService {
         await preferences.setString(_pendingEventsKey, jsonEncode(updatedPending));
       });
       pending = updatedPending;
+      if (processedIds.isEmpty && pending.length <= batch.length) return;
     }
   }
 
