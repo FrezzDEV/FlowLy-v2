@@ -2,10 +2,18 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+class LyricsSyllable {
+  const LyricsSyllable(this.start, this.end, this.text);
+  final Duration start;
+  final Duration end;
+  final String text;
+}
+
 class LyricsLine {
-  const LyricsLine(this.time, this.text);
+  const LyricsLine(this.time, this.text, {this.syllables = const []});
   final Duration time;
   final String text;
+  final List<LyricsSyllable> syllables;
 }
 
 class TrackLyrics {
@@ -111,6 +119,68 @@ class LrclibService {
     }
   }
 
+  Duration? _parseTtmlTime(String? value) {
+    if (value == null || value.isEmpty) return null;
+    final parts = value.split(':');
+    double seconds;
+    if (parts.length == 3) {
+      seconds = int.parse(parts[0]) * 3600 +
+          int.parse(parts[1]) * 60 + double.parse(parts[2]);
+    } else if (parts.length == 2) {
+      seconds = int.parse(parts[0]) * 60 + double.parse(parts[1]);
+    } else {
+      seconds = double.parse(parts[0]);
+    }
+    return Duration(milliseconds: (seconds * 1000).round());
+  }
+
+  String _decodeXmlText(String value) => value
+      .replaceAll('&amp;', '&')
+      .replaceAll('&lt;', '<')
+      .replaceAll('&gt;', '>')
+      .replaceAll('&quot;', '"')
+      .replaceAll('&apos;', "'");
+
+  TrackLyrics? _parseTtml(String raw) {
+    final lines = <LyricsLine>[];
+    final paragraphPattern = RegExp(r'<p\b([^>]*)>([\s\S]*?)</p>');
+    final attributePattern = RegExp(r'([\w:-]+)="([^"]*)"');
+    final spanPattern = RegExp(r'<span\b([^>]*)>([\s\S]*?)</span>');
+    for (final paragraph in paragraphPattern.allMatches(raw)) {
+      final pAttrs = <String, String>{
+        for (final match in attributePattern.allMatches(paragraph.group(1)!))
+          match.group(1)!: match.group(2)!,
+      };
+      final syllables = <LyricsSyllable>[];
+      for (final span in spanPattern.allMatches(paragraph.group(2)!)) {
+        final attrs = <String, String>{
+          for (final match in attributePattern.allMatches(span.group(1)!))
+            match.group(1)!: match.group(2)!,
+        };
+        final start = _parseTtmlTime(attrs['begin']);
+        final end = _parseTtmlTime(attrs['end']);
+        if (start == null || end == null || end <= start) continue;
+        final text = _decodeXmlText(
+          span.group(2)!.replaceAll(RegExp(r'<[^>]+>'), ''),
+        );
+        if (text.isEmpty) continue;
+        syllables.add(LyricsSyllable(start, end, text));
+      }
+      if (syllables.isEmpty) continue;
+      syllables.sort((a, b) => a.start.compareTo(b.start));
+      final start = _parseTtmlTime(pAttrs['begin']) ?? syllables.first.start;
+      lines.add(LyricsLine(
+        start,
+        syllables.map((item) => item.text).join(),
+        syllables: List.unmodifiable(syllables),
+      ));
+    }
+    lines.sort((a, b) => a.time.compareTo(b.time));
+    return lines.isEmpty
+        ? null
+        : TrackLyrics(plain: null, synced: List.unmodifiable(lines));
+  }
+
   Future<TrackLyrics?> _fetchUncached({
     int? deezerId,
     required String title,
@@ -119,6 +189,31 @@ class LrclibService {
     required Duration duration,
   }) async {
     if (title.trim().isEmpty || artist.trim().isEmpty) return null;
+
+    // Prefer real syllable timing. Cached Better Lyrics responses need no API key.
+    // A miss or upstream failure falls through to line-synced LRC.
+    try {
+      final response = await http.get(
+        Uri.https('api.betterlyrics.org', '/getLyrics', {
+          's': title,
+          'a': artist,
+          'al': album,
+          'd': '\${duration.inSeconds}',
+        }),
+        headers: {
+          'User-Agent': 'FlowLy/0.1.0 (https://github.com/FrezzDEV/FlowLy-v2)',
+        },
+      ).timeout(const Duration(seconds: 7));
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        if (data is Map<String, dynamic> && data['ttml'] is String) {
+          final timed = _parseTtml(data['ttml'] as String);
+          if (timed != null) return timed;
+        }
+      }
+    } catch (_) {
+      // Word/syllable sync is optional; keep LRCLIB as the reliable fallback.
+    }
 
     final apiBase = const String.fromEnvironment('FLOWLY_API_BASE_URL').trim();
     if (apiBase.isNotEmpty && deezerId != null) {
