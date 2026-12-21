@@ -90,6 +90,12 @@ class FlowLyApiService {
     await _secureStorage.write(key: _accessTokenKey, value: _accessToken!);
   }
 
+  Future<void> _renewAnonymousToken() async {
+    _accessToken = null;
+    await _secureStorage.delete(key: _accessTokenKey);
+    await initializeAnonymous();
+  }
+
   Future<void> restoreCachedToken() async {
     if (!isConfigured || isAuthenticated) return;
     final preferences = await SharedPreferences.getInstance();
@@ -219,6 +225,18 @@ class FlowLyApiService {
       } catch (_) {
         return;
       }
+      if (response.statusCode == 401) {
+        try {
+          await _renewAnonymousToken();
+          response = await http.post(
+            _uri('/events/batch'),
+            headers: {..._headers, 'Content-Type': 'application/json'},
+            body: jsonEncode({'events': batch}),
+          ).timeout(const Duration(seconds: 30));
+        } catch (_) {
+          return;
+        }
+      }
       if (response.statusCode != 200) return;
       final result = jsonDecode(response.body);
       if (result is! Map<String, dynamic>) return;
@@ -237,10 +255,17 @@ class FlowLyApiService {
   }) async {
     await initializeAnonymous();
     if (!isAuthenticated) return const <Map<String, dynamic>>[];
-    final response = await http.get(_uri('/recommendations/feed', {
+    var response = await http.get(_uri('/recommendations/feed', {
       'limit': '$limit',
       'offset': '$offset',
     }), headers: _headers).timeout(const Duration(seconds: 45));
+    if (response.statusCode == 401) {
+      await _renewAnonymousToken();
+      response = await http.get(_uri('/recommendations/feed', {
+        'limit': '$limit',
+        'offset': '$offset',
+      }), headers: _headers).timeout(const Duration(seconds: 45));
+    }
     if (response.statusCode != 200) {
       throw FlowLyApiException('Recommendation feed HTTP ${response.statusCode}');
     }
