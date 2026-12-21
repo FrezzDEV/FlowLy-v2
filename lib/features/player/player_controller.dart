@@ -1929,7 +1929,7 @@ class PlayerController extends ChangeNotifier {
         deezerId: track.deezerId!,
         eventType: 'skip',
         playedMs: position.inMilliseconds,
-        durationMs: currentPlaybackDuration.inMilliseconds,
+        durationMs: track.duration.inMilliseconds,
       ));
     }
     final queue = _playQueue.isNotEmpty ? _playQueue : catalog;
