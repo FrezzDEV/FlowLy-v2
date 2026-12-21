@@ -368,18 +368,21 @@ class FlowLyApiService {
   Future<List<Map<String, dynamic>>> fetchRecommendationFeed({
     int limit = 30,
     int offset = 0,
+    String language = 'ru',
   }) async {
     await initializeAnonymous();
     if (!isAuthenticated) return const <Map<String, dynamic>>[];
     var response = await http.get(_uri('/recommendations/feed', {
       'limit': '$limit',
       'offset': '$offset',
+      'language': language,
     }), headers: _headers).timeout(const Duration(seconds: 60));
     if (response.statusCode == 401) {
       await _renewAnonymousToken();
       response = await http.get(_uri('/recommendations/feed', {
         'limit': '$limit',
         'offset': '$offset',
+        'language': language,
       }), headers: _headers).timeout(const Duration(seconds: 45));
     }
     if (response.statusCode != 200) {
@@ -395,10 +398,13 @@ class FlowLyApiService {
         .toList(growable: false);
   }
 
-  Future<List<Map<String, dynamic>>> fetchDiscoverFeed({int limit = 30}) async {
+  Future<List<Map<String, dynamic>>> fetchDiscoverFeed({int limit = 30, String language = 'ru'}) async {
     await initializeAnonymous();
     if (!isAuthenticated) return const <Map<String, dynamic>>[];
-    final response = await http.get(_uri('/recommendations/discover', {'limit': '$limit'}),
+    final response = await http.get(_uri('/recommendations/discover', {
+      'limit': '$limit',
+      'language': language,
+    }),
         headers: _headers).timeout(const Duration(seconds: 45));
     if (response.statusCode != 200) {
       throw FlowLyApiException('Discovery feed HTTP ${response.statusCode}');
