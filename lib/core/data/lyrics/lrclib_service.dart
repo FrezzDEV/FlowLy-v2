@@ -49,8 +49,19 @@ class LrclibService {
         }
       }
     }
+    lines.removeWhere((line) => line.text.trim().isEmpty);
     lines.sort((a, b) => a.time.compareTo(b.time));
-    final result = TrackLyrics(plain: plain, synced: List.unmodifiable(lines));
+    final normalized = <LyricsLine>[];
+    for (final line in lines) {
+      if (normalized.isNotEmpty &&
+          normalized.last.time == line.time) {
+        // For duplicate timestamps keep the last non-empty lyric payload.
+        normalized[normalized.length - 1] = line;
+      } else {
+        normalized.add(line);
+      }
+    }
+    final result = TrackLyrics(plain: plain, synced: List.unmodifiable(normalized));
     return result.hasLyrics ? result : null;
   }
 
