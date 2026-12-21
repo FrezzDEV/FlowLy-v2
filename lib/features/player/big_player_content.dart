@@ -652,7 +652,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                 height: 64,
                 child: Center(
                   child: Text(
-                    'текст',
+                    'Текст',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 14,
