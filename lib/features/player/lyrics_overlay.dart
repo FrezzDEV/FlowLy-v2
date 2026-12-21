@@ -280,7 +280,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                 final painter = TextPainter(
                   text: TextSpan(text: plain, style: baseStyle),
                   textDirection: Directionality.of(context),
-                  maxLines: 2,
+                  maxLines: 3,
                 )..layout(maxWidth: constraints.maxWidth);
                 final metrics = painter.computeLineMetrics();
                 final runeOffsets = <int>[];
