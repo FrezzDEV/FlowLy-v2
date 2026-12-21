@@ -1001,14 +1001,20 @@ class PlayerController extends ChangeNotifier {
     final updated = [..._playlists];
     updated[index] = playlist.copyWith(tracks: [...playlist.tracks, savedTrack]);
     _playlists = updated;
-    if (playlistId == favoritesPlaylistId) {
-      _refreshRecommendations();
-    } else if (playlistId != downloadsPlaylistId && track.deezerId != null) {
-      unawaited(FlowLyApiService.instance.recordEvent(
-        deezerId: track.deezerId!,
-        eventType: 'playlist_add',
-      ));
+    if (track.deezerId != null) {
+      if (playlistId == favoritesPlaylistId) {
+        unawaited(FlowLyApiService.instance.recordEvent(
+          deezerId: track.deezerId!,
+          eventType: 'like',
+        ));
+      } else if (playlistId != downloadsPlaylistId) {
+        unawaited(FlowLyApiService.instance.recordEvent(
+          deezerId: track.deezerId!,
+          eventType: 'playlist_add',
+        ));
+      }
     }
+    if (playlistId == favoritesPlaylistId) _refreshRecommendations();
     notifyListeners();
     await _persistPlaylists();
     return true;
@@ -1057,7 +1063,15 @@ class PlayerController extends ChangeNotifier {
       tracks: playlist.tracks.where((item) => !_sameTrack(item, track)),
     );
     _playlists = updated;
-    if (playlistId == favoritesPlaylistId) _refreshRecommendations();
+    if (playlistId == favoritesPlaylistId) {
+      _refreshRecommendations();
+      if (track.deezerId != null) {
+        unawaited(FlowLyApiService.instance.recordEvent(
+          deezerId: track.deezerId!,
+          eventType: 'unlike',
+        ));
+      }
+    }
     if (playlistId == downloadsPlaylistId && removed.localAudioPath != null) {
       try {
         final file = File(removed.localAudioPath!);
@@ -1852,19 +1866,23 @@ class PlayerController extends ChangeNotifier {
   }
 
   void toggleFavorite() {
-    final trackId = _currentTrack.deezerId;
-    final wasFavorite = isFavorite;
-    if (wasFavorite) {
+    if (isFavorite) {
       unawaited(removeTrackFromPlaylist(favoritesPlaylistId, _currentTrack));
     } else {
       unawaited(addTrackToPlaylist(favoritesPlaylistId, _currentTrack));
     }
-    if (trackId != null) {
-      unawaited(FlowLyApiService.instance.recordEvent(
-        deezerId: trackId,
-        eventType: wasFavorite ? 'unlike' : 'like',
-      ));
-    }
+  }
+
+  void dislikeTrack(PlayerTrack track) {
+    final id = track.deezerId;
+    if (id == null) return;
+    unawaited(FlowLyApiService.instance.recordEvent(
+      deezerId: id,
+      eventType: 'dislike',
+    ));
+    _recommendationCandidates.removeWhere((item) => _sameTrack(item, track));
+    _refreshRecommendations();
+    notifyListeners();
   }
 
   void seek(double value) {
