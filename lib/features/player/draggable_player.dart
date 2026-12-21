@@ -284,6 +284,7 @@ class DraggableViewState extends State<DraggableView>
           child: Padding(
             padding: EdgeInsets.only(bottom: bottomMargin),
             child: GestureDetector(
+              key: const ValueKey('draggable_player_surface'),
               behavior: HitTestBehavior.opaque,
               // Every part of the mini-player bar opens the full player;
               // child controls keep their own tap handlers.
