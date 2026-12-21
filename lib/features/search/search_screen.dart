@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
+import '../../core/data/api/flowly_api_service.dart';
 import '../player/player_controller.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -235,7 +236,46 @@ class _SearchScreenState extends State<SearchScreen> {
           if (searched) unawaited(_player.recordSelectedSearchTrack(track));
           await _player.playTrack(track);
         },
-        trailing: const Icon(Icons.play_arrow_rounded),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (track.deezerId != null)
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_horiz_rounded, color: Colors.white54),
+                color: const Color(0xFF24262B),
+                onSelected: (value) async {
+                  if (value != 'report_ai') return;
+                  final confirmed = await showDialog<bool>(
+                    context: context,
+                    builder: (dialogContext) => AlertDialog(
+                      backgroundColor: const Color(0xFF202329),
+                      title: const Text('Пожаловаться на ИИ-трек'),
+                      content: const Text('Отправить команде FlowLy жалобу на возможную ИИ-генерацию этого трека?'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Отмена')),
+                        TextButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Отправить')),
+                      ],
+                    ),
+                  );
+                  if (confirmed != true || !mounted) return;
+                  try {
+                    await FlowLyApiService.instance.reportAiTrack(track.deezerId!);
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Жалоба отправлена')),
+                    );
+                  } catch (_) {
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Не удалось отправить жалобу')),
+                    );
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'report_ai', child: Text('Пожаловаться: ИИ-трек')),
+                ],
+              ),
+            const Icon(Icons.play_arrow_rounded),
+          ],
+        ),
       );
 
   @override
