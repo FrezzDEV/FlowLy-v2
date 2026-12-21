@@ -49,8 +49,8 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
       final values = await Future.wait<Object>([
         DeezerService.instance.fetchArtistDetails(id),
         DeezerService.instance.fetchArtistTracks(id, limit: 50),
-        DeezerService.instance.fetchArtistAlbums(id, limit: 50),
-        DeezerService.instance.fetchRelatedArtists(id, limit: 12),
+        DeezerService.instance.fetchArtistAlbums(id, limit: 50).catchError((_) => <Map<String, dynamic>>[]),
+        DeezerService.instance.fetchRelatedArtists(id, limit: 12).catchError((_) => <Map<String, dynamic>>[]),
       ]);
       if (!mounted) return;
       setState(() {
@@ -118,7 +118,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     );
   }
 
-  Widget _trackRow(DeezerTrackData item, int index) {
+  Widget _trackRow(DeezerTrackData item) {
     final track = _toPlayerTrack(item);
     return ListTile(
       contentPadding: EdgeInsets.zero,
@@ -202,7 +202,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
             padding: EdgeInsets.only(bottom: 5),
             child: Text('Популярные треки', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           )),
-          for (var i = 0; i < _tracks.length; i++) _trackRow(_tracks[i], i),
+          for (final track in _tracks) _trackRow(track),
         ]);
       case _ArtistSection.albums:
         return _albumGrid();
