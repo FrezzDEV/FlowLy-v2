@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'animated_music_player.dart' show AlbumCover;
 import 'big_player_content.dart';
 import 'lyrics_overlay.dart';
