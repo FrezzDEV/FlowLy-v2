@@ -61,16 +61,23 @@ class CatalogCollectionScreen extends StatelessWidget {
                   }
                   try {
                     final first = tracks.isEmpty ? null : tracks.first;
-                    final album = DeezerAlbumData(
-                      id: id,
-                      title: title,
-                      coverUrl: imageUrl ?? first?.imageUrl ?? '',
-                      releaseDate: '',
-                      trackCount: trackCount ?? tracks.length,
-                      artistId: first?.deezerArtistId ?? 0,
-                      artist: first?.artist ?? '',
+                    final cover = imageUrl ?? first?.imageUrl ?? '';
+                    final album = <String, dynamic>{
+                      'id': id,
+                      'title': title,
+                      'cover_xl': cover,
+                      'cover_big': cover,
+                      'cover_medium': cover,
+                      'nb_tracks': trackCount ?? tracks.length,
+                      'artist': <String, dynamic>{
+                        'id': first?.deezerArtistId,
+                        'name': first?.artist ?? '',
+                      },
+                    };
+                    final sourceTracks = await DeezerService.instance.fetchAlbumTracks(
+                      id,
+                      albumFallback: album,
                     );
-                    final sourceTracks = await DeezerService.instance.fetchAlbumTracks(album);
                     final savedTracks = sourceTracks.map((item) => PlayerTrack(
                       title: item.title,
                       artist: item.artist,
