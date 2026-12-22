@@ -53,17 +53,21 @@ class DeezerService {
         final response = await http
             .get(_buildUri('$configuredBase/api/v1', apiPath, query))
             .timeout(const Duration(seconds: 25));
-        if (response.statusCode == 200) {
-          final decoded = jsonDecode(response.body);
-          if (decoded is Map<String, dynamic> &&
-              decoded['error'] == null &&
-              decoded['detail'] == null &&
-              decoded['data'] is List) {
-            return response.body;
-          }
+        if (response.statusCode != 200) {
+          throw DeezerApiException('FlowLy API HTTP ${response.statusCode}');
         }
-      } catch (_) {
-        // Render may be waking from its free-tier idle state; fall back directly.
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> &&
+            decoded['error'] == null &&
+            decoded['detail'] == null &&
+            decoded['data'] is List) {
+          return response.body;
+        }
+        throw const DeezerApiException('Invalid FlowLy API catalog response');
+      } catch (error) {
+        // Direct Deezer results are not guaranteed to exist in the API cache;
+        // using them here can make the next playback request fail with 503.
+        throw DeezerApiException('FlowLy API catalog unavailable: $error');
       }
     }
 

@@ -850,26 +850,34 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _loadCatalog() async {
+    // The configured FlowLy API is the source of playable catalog IDs.
+    // Its chart endpoint caches tracks before the client requests /stream.
+    if (FlowLyApiService.instance.isConfigured) {
+      try {
+        final rows = await FlowLyApiService.instance.fetchPopularTracks(limit: 40);
+        final mapped = rows.map((item) => _fromApiTrack(item))
+            .whereType<PlayerTrack>().toList(growable: false);
+        if (mapped.isEmpty) return;
+        catalog = mapped;
+        if (_playQueue.isEmpty ||
+            (_playQueue.length == 1 && _sameTrack(_playQueue.first, _currentTrack))) {
+          _playQueue = _currentTrack.title.isEmpty
+              ? List<PlayerTrack>.from(catalog)
+              : [_currentTrack, ...catalog.where((item) => !_sameTrack(item, _currentTrack))];
+        }
+        _refreshRecommendations();
+        notifyListeners();
+      } catch (_) {
+        // Do not introduce uncached Deezer IDs when the backend is configured.
+      }
+      return;
+    }
+
     try {
       final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
       if (remoteTracks.isEmpty) return;
-      catalog = remoteTracks.map((item) => PlayerTrack(
-        title: item.title,
-        artist: item.artist,
-        album: item.album,
-        color: const Color(0xFF343943),
-        icon: Icons.music_note_rounded,
-        duration: Duration(seconds: item.durationSeconds),
-        imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
-        deezerId: item.id,
-        previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
-        deezerLink: item.link,
-        artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
-        deezerArtistId: item.artistId,
-        deezerAlbumId: item.albumId,
-        albumTrackCount: item.albumTrackCount,
-      )).toList(growable: false);
-      // The global chart is a discovery source, never an autoplay queue.
+      catalog = remoteTracks.map((item) => _fromDeezer(item))
+          .toList(growable: false);
       _refreshRecommendations();
       notifyListeners();
     } catch (_) {
@@ -1262,7 +1270,7 @@ class PlayerController extends ChangeNotifier {
 
     // Seed autoplay and discovery with the first Deezer related artist.
     final artistId = track.deezerArtistId;
-    if (artistId != null) {
+    if (!FlowLyApiService.instance.isConfigured && artistId != null) {
       try {
         final similarArtists = await DeezerService.instance
             .fetchRelatedArtists(artistId, limit: 12)
@@ -1304,7 +1312,7 @@ class PlayerController extends ChangeNotifier {
         // Deezer track radio remains the fallback.
       }
     }
-    if (mapped.isEmpty) {
+    if (mapped.isEmpty && !FlowLyApiService.instance.isConfigured) {
       try {
         final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
         mapped = related.asMap().entries.map((entry) {
