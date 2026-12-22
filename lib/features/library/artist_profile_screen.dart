@@ -194,10 +194,10 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
                     style: const TextStyle(color: Colors.white54)),
                   trailing: IconButton(
                     tooltip: _player.isAlbumSaved(_albumId(album)) ? 'Убрать из библиотеки' : 'Сохранить альбом',
-                    onPressed: _busyAlbums.contains(album.id) ? null : () => _toggleBookmark(album),
-                    icon: _busyAlbums.contains(album.id)
+                    onPressed: _busyAlbums.contains(_albumId(album)) ? null : () => _toggleBookmark(album),
+                    icon: _busyAlbums.contains(_albumId(album))
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : Icon(_player.isAlbumSaved(album.id) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded),
+                      : Icon(_player.isAlbumSaved(_albumId(album)) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded),
                   ),
                   onTap: () => _openAlbum(album),
                 ),
