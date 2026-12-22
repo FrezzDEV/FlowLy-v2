@@ -444,6 +444,31 @@ class FlowLyApiService {
         .toList(growable: false);
   }
 
+  /// Public catalog fallback for radio when personalized radio is empty.
+  /// The API's similar endpoint can resolve candidates through YouTube Music
+  /// even when Deezer is unavailable to the server.
+  Future<List<Map<String, dynamic>>> fetchSimilarTracks(
+    int deezerId, {
+    int limit = 25,
+  }) async {
+    if (!isConfigured) return const <Map<String, dynamic>>[];
+    final response = await http.get(
+      _uri('/track/$deezerId/similar', {'limit': '$limit'}),
+      headers: const <String, String>{'Accept': 'application/json'},
+    ).timeout(const Duration(seconds: 45));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Track similar HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const FlowLyApiException('Invalid track similar response');
+    }
+    return (decoded['data'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
   Future<Map<String, dynamic>> fetchTasteProfile() async {
     await initializeAnonymous();
     final response = await http.get(_uri('/me/taste-profile'), headers: _headers)

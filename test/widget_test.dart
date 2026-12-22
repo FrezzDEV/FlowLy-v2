@@ -167,6 +167,87 @@ void main() {
     expect(results.map((track) => track.deezerId), isNot(contains(104)));
   });
 
+  test('playback queue keeps unplayed radio tracks when advancing', () {
+    const first = PlayerTrack(
+      title: 'Seed Track',
+      artist: 'Seed Artist',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 301,
+    );
+    const second = PlayerTrack(
+      title: 'Radio Track One',
+      artist: 'Radio Artist',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 302,
+    );
+    const third = PlayerTrack(
+      title: 'Radio Track Two',
+      artist: 'Another Artist',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 4),
+      deezerId: 303,
+    );
+    const duplicate = PlayerTrack(
+      title: 'Radio Track One (duplicate)',
+      artist: 'Radio Artist',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 302,
+    );
+
+    final initial = PlaybackQueueBuilder.build(
+      current: first,
+      additions: const [second, third],
+    );
+    expect(initial.map((track) => track.deezerId), [301, 302, 303]);
+
+    final advanced = PlaybackQueueBuilder.build(
+      current: second,
+      currentQueue: initial,
+      additions: const [duplicate],
+    );
+    expect(advanced.map((track) => track.deezerId), [302, 303]);
+  });
+
+  test('a new manual selection does not inherit the previous queue', () {
+    const first = PlayerTrack(
+      title: 'Old Queue Track',
+      artist: 'Old Artist',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 401,
+    );
+    const selected = PlayerTrack(
+      title: 'New Selection',
+      artist: 'New Artist',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 402,
+    );
+    const staleNext = PlayerTrack(
+      title: 'Stale Next',
+      artist: 'Stale Artist',
+      color: Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(minutes: 3),
+      deezerId: 403,
+    );
+
+    final result = PlaybackQueueBuilder.build(
+      current: selected,
+      currentQueue: const [first, staleNext],
+    );
+    expect(result.map((track) => track.deezerId), [402]);
+  });
+
   test('cold start recommendations use the local catalog', () {
     const first = PlayerTrack(
       title: 'Track One',
