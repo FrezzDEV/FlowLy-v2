@@ -8,6 +8,7 @@ import '../../navigation/circle_reveal_route.dart';
 import '../player/player_controller.dart';
 import '../player/draggable_player.dart';
 import 'catalog_collection_screen.dart';
+import 'artist_profile_screen.dart';
 import 'playlist_detail_screen.dart';
 import 'playlist_sheets.dart';
 
@@ -34,7 +35,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
           PlayerController.downloadsPlaylistId,
         )!;
         final customPlaylists = controller.playlists
-            .where((playlist) => !playlist.isSystem)
+            .where((playlist) => !playlist.isSystem && !playlist.id.startsWith('saved_album_'))
+            .toList();
+        final savedAlbums = controller.playlists
+            .where((playlist) => playlist.id.startsWith('saved_album_'))
             .toList();
 
         final tracksByArtist = <String, List<PlayerTrack>>{};
@@ -183,14 +187,10 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     networkImageUrl:
                         tracksByArtist[artistKey]!.first.artistImageUrl ??
                         tracksByArtist[artistKey]!.first.imageUrl,
-                    onTapAt: (position) => _openCollection(
+                    onTapAt: (position) => _openArtist(
                       context,
-                      tracksByArtist[artistKey]!.first.artist,
-                      tracksByArtist[artistKey]!,
+                      tracksByArtist[artistKey]!.first,
                       position,
-                      imageUrl:
-                          tracksByArtist[artistKey]!.first.artistImageUrl ??
-                          tracksByArtist[artistKey]!.first.imageUrl,
                     ),
                   ),
               ] else ...[
@@ -212,8 +212,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
                       tracksByAlbum[albumKey]!,
                       position,
                       imageUrl: tracksByAlbum[albumKey]!.first.imageUrl,
-                      trackCount:
-                          tracksByAlbum[albumKey]!.first.albumTrackCount,
+                      trackCount: tracksByAlbum[albumKey]!.first.albumTrackCount,
+                      albumId: tracksByAlbum[albumKey]!.first.deezerAlbumId,
+                    ),
+                  ),
+                for (final album in savedAlbums)
+                  _LibraryRow(
+                    Icons.bookmark_rounded,
+                    album.tracks.isNotEmpty ? album.tracks.first.color : const Color(0xFF343943),
+                    album.name,
+                    '${album.tracks.length} треков · сохранено',
+                    networkImageUrl: album.tracks.isNotEmpty ? album.tracks.first.imageUrl : null,
+                    onTapAt: (position) => _openCollection(
+                      context, album.name, album.tracks, position,
+                      imageUrl: album.tracks.isNotEmpty ? album.tracks.first.imageUrl : null,
+                      albumId: int.tryParse(album.id.replaceFirst('saved_album_', '')),
                     ),
                   ),
               ],
@@ -243,6 +256,22 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
+  void _openArtist(BuildContext context, PlayerTrack track, Offset tapPosition) {
+    final artistId = track.deezerArtistId;
+    if (artistId == null) {
+      _openCollection(context, track.artist, [track], tapPosition,
+          imageUrl: track.artistImageUrl ?? track.imageUrl);
+      return;
+    }
+    final backButtonKey = GlobalKey();
+    context.pushCircleReveal(
+      page: ArtistProfileScreen(artistId: artistId, fallbackTrack: track),
+      tapPosition: tapPosition,
+      backButtonKey: backButtonKey,
+      backgroundColor: const Color(0xFF08090B),
+    );
+  }
+
   void _openCollection(
     BuildContext context,
     String title,
@@ -250,6 +279,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     Offset tapPosition, {
     String? imageUrl,
     int? trackCount,
+    int? albumId,
   }) {
     final backButtonKey = GlobalKey();
     context.pushCircleReveal(
@@ -258,6 +288,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
         tracks: tracks,
         imageUrl: imageUrl,
         trackCount: trackCount,
+        albumId: albumId,
         backButtonKey: backButtonKey,
       ),
       tapPosition: tapPosition,
