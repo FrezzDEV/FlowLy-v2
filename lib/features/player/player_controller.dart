@@ -66,10 +66,9 @@ class PlayerTrack {
     recommendationAffinity: recommendationAffinity,
   );
 
-  Duration get playbackDuration =>
-      previewUrl != null && previewUrl!.isNotEmpty
-          ? const Duration(seconds: 30)
-          : duration;
+  // Deezer preview URLs are metadata only. Playback duration always
+  // reflects the complete catalog track, never the 30-second preview limit.
+  Duration get playbackDuration => duration;
 }
 
 class MusicPlaylist {
@@ -79,6 +78,7 @@ class MusicPlaylist {
     Iterable<PlayerTrack> tracks = const <PlayerTrack>[],
     this.isSystem = false,
     this.coverPath,
+    this.isBookmarked = false,
   }) : tracks = List<PlayerTrack>.unmodifiable(tracks);
 
   final String id;
@@ -86,12 +86,14 @@ class MusicPlaylist {
   final List<PlayerTrack> tracks;
   final bool isSystem;
   final String? coverPath;
+  final bool isBookmarked;
 
   MusicPlaylist copyWith({
     String? name,
     Iterable<PlayerTrack>? tracks,
     String? coverPath,
     bool clearCoverPath = false,
+    bool? isBookmarked,
   }) =>
       MusicPlaylist(
         id: id,
@@ -99,38 +101,8 @@ class MusicPlaylist {
         tracks: tracks ?? this.tracks,
         isSystem: isSystem,
         coverPath: clearCoverPath ? null : (coverPath ?? this.coverPath),
+        isBookmarked: isBookmarked ?? this.isBookmarked,
       );
-}
-
-/// Builds a stable playback queue while preserving the unplayed tail when
-/// the user advances to a track that is already in the queue.
-class PlaybackQueueBuilder {
-  static String _identity(PlayerTrack track) =>
-      track.deezerId != null
-          ? 'id:${track.deezerId}'
-          : 'text:${track.title.trim().toLowerCase()}|${track.artist.trim().toLowerCase()}';
-
-  static List<PlayerTrack> build({
-    required PlayerTrack current,
-    Iterable<PlayerTrack> currentQueue = const <PlayerTrack>[],
-    Iterable<PlayerTrack> additions = const <PlayerTrack>[],
-  }) {
-    final existing = currentQueue.toList(growable: false);
-    final currentIndex = existing.indexWhere(
-      (item) => _identity(item) == _identity(current),
-    );
-    // Keep only tracks that were after the selected track. If this is a new
-    // manual selection, an old queue must not leak into the new session.
-    final tail = currentIndex >= 0
-        ? existing.skip(currentIndex + 1)
-        : const <PlayerTrack>[];
-    final seen = <String>{};
-    final result = <PlayerTrack>[];
-    for (final track in [current, ...tail, ...additions]) {
-      if (seen.add(_identity(track))) result.add(track);
-    }
-    return List<PlayerTrack>.unmodifiable(result);
-  }
 }
 
 /// In-app recommendation ranking. It requires no API key, remote ranking
@@ -250,6 +222,8 @@ class MusicRecommendationEngine {
   }
 }
 
+enum PlaybackRepeatMode { off, one, all }
+
 class PlayerController extends ChangeNotifier {
   static final PlayerController instance = PlayerController._();
 
@@ -295,7 +269,9 @@ class PlayerController extends ChangeNotifier {
   final List<PlayerTrack> _recommendationCandidates = <PlayerTrack>[];
   List<PlayerTrack> _recommendations = <PlayerTrack>[];
   List<PlayerTrack> _playQueue = <PlayerTrack>[];
+  final List<PlayerTrack> _previousTracks = <PlayerTrack>[];
   bool _handlingCompletion = false;
+  PlaybackRepeatMode _repeatMode = PlaybackRepeatMode.off;
   int _radioRequest = 0;
   bool _refreshingStream = false;
   DateTime? _streamResolvedAt;
@@ -336,18 +312,33 @@ class PlayerController extends ChangeNotifier {
           ));
         }
         // Keep the media service active while immediately advancing the queue.
-        _isResolvingTrack = _hasNextQueuedTrack();
         _isPlaying = false;
         _progress = 1;
-        if (!_handlingCompletion) {
-          _handlingCompletion = true;
+        if (_repeatMode == PlaybackRepeatMode.one) {
+          _isResolvingTrack = true;
           Future<void>.microtask(() async {
             try {
-              await _playNextFromQueue();
-            } finally {
-              _handlingCompletion = false;
+              await _audioPlayer.seek(Duration.zero);
+              _progress = 0;
+              await _audioPlayer.play();
+            } catch (error) {
+              _playbackError = error.toString();
+              _isResolvingTrack = false;
+              notifyListeners();
             }
           });
+        } else {
+          _isResolvingTrack = _hasNextQueuedTrack();
+          if (!_handlingCompletion) {
+            _handlingCompletion = true;
+            Future<void>.microtask(() async {
+              try {
+                await _playNextFromQueue();
+              } finally {
+                _handlingCompletion = false;
+              }
+            });
+          }
         }
       }
       notifyListeners();
@@ -381,6 +372,21 @@ class PlayerController extends ChangeNotifier {
   ];
 
   PlayerTrack get currentTrack => _currentTrack;
+  PlaybackRepeatMode get repeatMode => _repeatMode;
+  List<PlayerTrack> get queue => List<PlayerTrack>.unmodifiable(_playQueue);
+  int get currentQueueIndex => _playQueue.indexWhere((item) => _sameTrack(item, _currentTrack));
+
+  void cycleRepeatMode() {
+    _repeatMode = switch (_repeatMode) {
+      PlaybackRepeatMode.off => PlaybackRepeatMode.one,
+      PlaybackRepeatMode.one => PlaybackRepeatMode.all,
+      PlaybackRepeatMode.all => PlaybackRepeatMode.off,
+    };
+    notifyListeners();
+  }
+
+  Future<void> playQueuedTrack(PlayerTrack track) =>
+      _playTrack(track, preserveQueue: true);
 
   /// Tracks ranked by plays recorded by this FlowLy installation.
   List<PlayerTrack> get popularTracks {
@@ -410,12 +416,28 @@ class PlayerController extends ChangeNotifier {
         (track) => _sameTrack(track, _currentTrack),
       ) ?? false;
   double get progress => _progress;
-  Duration get currentPlaybackDuration => _hasAudioSource && _audioPlayer.duration != null
-      ? _audioPlayer.duration!
-      : (_isFullTrackSource ? _currentTrack.duration : _currentTrack.playbackDuration);
+  Duration get currentPlaybackDuration =>
+      _hasAudioSource && _audioPlayer.duration != null
+          ? _audioPlayer.duration!
+          : _currentTrack.duration;
   String? get playbackError => _playbackError;
   List<MusicPlaylist> get playlists =>
       List<MusicPlaylist>.unmodifiable(_playlists);
+
+  bool isPlaylistBookmarked(String playlistId) =>
+      playlistById(playlistId)?.isBookmarked ?? false;
+
+  Future<void> togglePlaylistBookmark(String playlistId) async {
+    final index = _playlists.indexWhere((playlist) => playlist.id == playlistId);
+    if (index < 0 || _playlists[index].isSystem) return;
+    final updated = [..._playlists];
+    updated[index] = updated[index].copyWith(
+      isBookmarked: !updated[index].isBookmarked,
+    );
+    _playlists = updated;
+    notifyListeners();
+    await _persistPlaylists();
+  }
   List<String> get recentSearchQueries =>
       List<String>.unmodifiable(_recentSearchQueries);
   List<PlayerTrack> get recentSearchTracks =>
@@ -630,7 +652,7 @@ class PlayerController extends ChangeNotifier {
     int newIndex,
   ) async {
     final index = _playlists.indexWhere((playlist) => playlist.id == playlistId);
-    if (index < 0 || _playlists[index].isSystem) return;
+    if (index < 0) return;
 
     final currentTracks = _playlists[index].tracks;
     if (oldIndex < 0 ||
@@ -801,6 +823,7 @@ class PlayerController extends ChangeNotifier {
                   id == favoritesPlaylistId ||
                   id == downloadsPlaylistId,
               coverPath: coverPath is String ? coverPath : null,
+              isBookmarked: item['isBookmarked'] == true,
             ));
           }
           _playlists = loaded;
@@ -827,9 +850,8 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _loadCatalog() async {
-    // When the backend is configured, it is the catalog authority. Its chart
-    // endpoint can fall back to standalone YouTube Music and persists every
-    // returned track, so /stream can resolve it without a Deezer lookup.
+    // The configured FlowLy API is the source of playable catalog IDs.
+    // Its chart endpoint caches tracks before the client requests /stream.
     if (FlowLyApiService.instance.isConfigured) {
       try {
         final rows = await FlowLyApiService.instance.fetchPopularTracks(limit: 40);
@@ -846,34 +868,16 @@ class PlayerController extends ChangeNotifier {
         _refreshRecommendations();
         notifyListeners();
       } catch (_) {
-        // Do not bypass the configured backend with uncached Deezer IDs.
+        // Do not introduce uncached Deezer IDs when the backend is configured.
       }
       return;
     }
 
-    // Direct Deezer access is retained only for installations without FlowLy API.
     try {
       final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
       if (remoteTracks.isEmpty) return;
-      catalog = remoteTracks.map((item) => PlayerTrack(
-        title: item.title,
-        artist: item.artist,
-        album: item.album,
-        color: const Color(0xFF343943),
-        icon: Icons.music_note_rounded,
-        duration: Duration(seconds: item.durationSeconds),
-        imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
-        deezerId: item.id,
-        previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
-        deezerLink: item.link,
-        artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
-        deezerArtistId: item.artistId,
-        deezerAlbumId: item.albumId,
-        albumTrackCount: item.albumTrackCount,
-      )).toList(growable: false);
-      if (_playQueue.isEmpty) {
-        _playQueue = List<PlayerTrack>.from(catalog);
-      }
+      catalog = remoteTracks.map((item) => _fromDeezer(item))
+          .toList(growable: false);
       _refreshRecommendations();
       notifyListeners();
     } catch (_) {
@@ -1020,6 +1024,7 @@ class PlayerController extends ChangeNotifier {
         'id': playlist.id,
         'name': playlist.name,
         'isSystem': playlist.isSystem,
+        'isBookmarked': playlist.isBookmarked,
         if (playlist.coverPath != null) 'coverPath': playlist.coverPath!,
         'tracks': playlist.tracks.map(_trackToJson).toList(),
       }).toList();
@@ -1224,10 +1229,22 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
-  Future<void> playTrack(PlayerTrack track) async {
+  Future<void> playTrack(PlayerTrack track) =>
+      _playTrack(track, preserveQueue: false);
+
+  Future<void> _playTrack(
+    PlayerTrack track, {
+    required bool preserveQueue,
+    bool recordHistory = true,
+  }) async {
     if (_sameTrack(track, _currentTrack)) {
       await togglePlay();
       return;
+    }
+    if (recordHistory && _currentTrack.title.isNotEmpty &&
+        !_sameTrack(track, _currentTrack)) {
+      _previousTracks.add(_currentTrack);
+      if (_previousTracks.length > 100) _previousTracks.removeAt(0);
     }
     final request = ++_audioRequest;
     // Keep the media session in its active state while a replacement stream is
@@ -1242,13 +1259,18 @@ class PlayerController extends ChangeNotifier {
     _prefetchLyrics(track);
     _currentTrackTags = const <LastFmTag>[];
     _lastFmSimilarTracks = const <LastFmTrack>[];
-    // Preserve the unplayed tail when this track was selected from the
-    // active radio queue. A fresh manual selection starts a new queue and
-    // waits for its own recommendations instead of inheriting the old chart.
-    _playQueue = PlaybackQueueBuilder.build(
-      current: track,
-      currentQueue: _playQueue,
-    );
+    if (preserveQueue) {
+      final selectedIndex = _playQueue.indexWhere(
+        (item) => _sameTrack(item, track),
+      );
+      _playQueue = selectedIndex < 0
+          ? [track]
+          : _playQueue.sublist(selectedIndex);
+    } else {
+      // Start with only the selected track. Track-specific radio fills the
+      // queue asynchronously; a global chart must never become autoplay.
+      _playQueue = [track];
+    }
     _progress = 0;
     _isPlaying = false;
     _hasAudioSource = false;
@@ -1257,119 +1279,134 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
     await _recordRecentlyPlayed(track);
     if (request != _audioRequest) return;
-    await _startPreview(track);
-    unawaited(_loadTrackRecommendations(track));
+    // Queue discovery must not wait for potentially slow stream resolution.
+    // When the user selects an item already in the queue, preserve its remaining
+    // items; only fetch a new radio seed when that queue has been exhausted.
+    if (!preserveQueue || _playQueue.length <= 1) {
+      unawaited(_loadTrackRecommendations(track));
+    }
     unawaited(_loadLastFmMetadata(track));
+    await _startTrackPlayback(track);
   }
 
   Future<void> _loadTrackRecommendations(PlayerTrack track) async {
     final id = track.deezerId;
+    if (id == null) return;
     final request = ++_radioRequest;
-    try {
-      final mappedByIdentity = <String, PlayerTrack>{};
+    var mapped = <PlayerTrack>[];
+    var seededFromSimilarArtist = false;
 
-      void addMapped(Iterable<PlayerTrack> tracks) {
-        for (final candidate in tracks) {
-          if (_sameTrack(candidate, track)) continue;
-          final key = candidate.deezerId?.toString() ??
-              '${candidate.title.trim().toLowerCase()}|${candidate.artist.trim().toLowerCase()}';
-          mappedByIdentity.putIfAbsent(key, () => candidate);
-        }
-      }
-
-      if (id != null && FlowLyApiService.instance.isConfigured) {
-        try {
-          final remote = await FlowLyApiService.instance.fetchRadio(id, limit: 25);
-          addMapped(remote.asMap().entries.map((entry) =>
-            _fromApiTrack(entry.value, recommendationAffinity:
-              remote.isEmpty ? 0 : (1 - entry.key / remote.length).clamp(0.0, 1.0).toDouble())
-          ).whereType<PlayerTrack>());
-        } catch (_) {
-          // Try the public similar endpoint below; it has a YouTube Music
-          // fallback and does not depend on the authenticated radio ranking.
-        }
-
-        // /tracks/{id}/radio can legitimately return an empty data array when
-        // Deezer blocks the server or the user's recent-play filter removes
-        // every candidate. /track/{id}/similar falls back to YT Music radio.
-        if (mappedByIdentity.length < 5) {
-          try {
-            final similar = await FlowLyApiService.instance.fetchSimilarTracks(
-              id,
-              limit: 25,
-            );
-            addMapped(similar.asMap().entries.map((entry) =>
-              _fromApiTrack(entry.value, recommendationAffinity:
-                similar.isEmpty ? 0 : (1 - entry.key / similar.length).clamp(0.0, 1.0).toDouble())
-            ).whereType<PlayerTrack>());
-          } catch (_) {
-            // Cached personalized candidates and catalog are the last fallback.
+    // Seed autoplay and discovery with the first Deezer related artist.
+    final artistId = track.deezerArtistId;
+    if (!FlowLyApiService.instance.isConfigured && artistId != null) {
+      try {
+        final similarArtists = await DeezerService.instance
+            .fetchRelatedArtists(artistId, limit: 12)
+            .timeout(const Duration(seconds: 12));
+        if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+        Map<String, dynamic>? firstSimilarArtist;
+        for (final artist in similarArtists) {
+          if (artist['id'] is num) {
+            firstSimilarArtist = artist;
+            break;
           }
         }
-      } else if (id != null) {
-        try {
-          final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
-          addMapped(related.asMap().entries.map((entry) {
-            final affinity = related.isEmpty
-                ? 0.0
-                : (1 - entry.key / related.length).clamp(0.0, 1.0).toDouble();
+        final similarArtistId = firstSimilarArtist?['id'];
+        if (similarArtistId is num) {
+          final topTracks = await DeezerService.instance
+              .fetchArtistTracks(similarArtistId.toInt(), limit: 50)
+              .timeout(const Duration(seconds: 12));
+          if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+          mapped = topTracks.asMap().entries.map((entry) {
+            final affinity = (1 - entry.key / topTracks.length)
+                .clamp(0.0, 1.0).toDouble();
             return _fromDeezer(entry.value, recommendationAffinity: affinity);
-          }));
-        } catch (_) {
-          // Continue with locally cached recommendation candidates.
+          }).toList(growable: false);
+          seededFromSimilarArtist = mapped.isNotEmpty;
         }
+      } catch (_) {
+        // Fall back to provider radio if the related-artist catalog is unavailable.
       }
+    }
 
-      if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+    if (mapped.isEmpty && FlowLyApiService.instance.isConfigured) {
+      try {
+        final remote = await FlowLyApiService.instance.fetchRadio(id, limit: 25);
+        mapped = remote.asMap().entries.map((entry) =>
+          _fromApiTrack(entry.value, recommendationAffinity:
+            (1 - entry.key / remote.length).clamp(0.0, 1.0).toDouble())
+        ).whereType<PlayerTrack>().toList(growable: false);
+      } catch (_) {
+        // Deezer track radio remains the fallback.
+      }
+    }
+    if (mapped.isEmpty && !FlowLyApiService.instance.isConfigured) {
+      try {
+        final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
+        mapped = related.asMap().entries.map((entry) {
+          final affinity = related.isEmpty
+              ? 0.0
+              : (1 - entry.key / related.length).clamp(0.0, 1.0).toDouble();
+          return _fromDeezer(entry.value, recommendationAffinity: affinity);
+        }).toList(growable: false);
+      } catch (_) {
+        // Keep the current track playable if every recommendation source fails.
+      }
+    }
 
-      // Fill a short/empty provider response from the already-ranked user feed,
-      // then the loaded catalog. This guarantees a useful queue whenever the
-      // app has any playable candidates, without fabricating tracks.
-      if (mappedByIdentity.length < 5 && FlowLyApiService.instance.isConfigured &&
-          _recommendationCandidates.isEmpty) {
-        await _loadRemoteRecommendations();
+    if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+    final recentlyHeard = _recentlyPlayed.map(_trackKey).toSet();
+    mapped = mapped.where((item) =>
+        !_sameTrack(item, track) &&
+        !recentlyHeard.contains(_trackKey(item))).toList(growable: false);
+
+    // If all tracks from the first similar artist were already heard, try
+    // track-specific radio instead of leaving a one-item queue.
+    if (mapped.isEmpty && seededFromSimilarArtist) {
+      try {
+        final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
         if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
-      }
-      if (mappedByIdentity.length < 5) {
-        addMapped(_recommendationCandidates);
-        addMapped(_recommendations);
-        addMapped(catalog);
-      }
+        mapped = related.where((item) => item.id != id).map(_fromDeezer).where(
+          (item) => !recentlyHeard.contains(_trackKey(item)),
+        ).toList(growable: false);
+        seededFromSimilarArtist = false;
+      } catch (_) {}
+    }
+    if (mapped.isEmpty) return;
 
-      final mapped = mappedByIdentity.values.toList(growable: false);
-      if (mapped.isEmpty) return;
+    final seen = <String>{};
+    final unique = <PlayerTrack>[];
+    for (final item in mapped) {
+      final key = item.deezerId?.toString() ??
+          '${item.title.toLowerCase()}|${item.artist.toLowerCase()}';
+      if (seen.add(key)) unique.add(item);
+    }
+    if (unique.isEmpty) return;
 
-      final seen = <String>{
+    if (seededFromSimilarArtist) {
+      // Keep Home recommendations aligned with the first similar artist.
+      _recommendationCandidates
+        ..clear()
+        ..addAll(unique.take(120));
+    } else {
+      final candidateKeys = <String>{
         for (final item in _recommendationCandidates)
           item.deezerId?.toString() ??
               '${item.title.toLowerCase()}|${item.artist.toLowerCase()}',
       };
-      for (final item in mapped) {
+      for (final item in unique) {
         final key = item.deezerId?.toString() ??
             '${item.title.toLowerCase()}|${item.artist.toLowerCase()}';
-        if (seen.add(key)) _recommendationCandidates.add(item);
+        if (candidateKeys.add(key)) _recommendationCandidates.add(item);
       }
-      if (_recommendationCandidates.length > 120) {
-        _recommendationCandidates.removeRange(
-          0,
-          _recommendationCandidates.length - 120,
-        );
-      }
-
-      _playQueue = PlaybackQueueBuilder.build(
-        current: track,
-        currentQueue: _playQueue,
-        additions: mapped,
-      );
-      if (_playQueue.length > 1) _prefetchLyrics(_playQueue[1]);
-      _refreshRecommendations();
-      notifyListeners();
-      unawaited(_cacheRecommendationCandidates());
-      unawaited(_prefetchNextTrack());
-    } catch (_) {
-      // Keep existing queue and cached candidates when all recommendation
-      // providers are unavailable.
     }
+
+    _playQueue = [track, ...unique];
+    if (_playQueue.length > 1) _prefetchLyrics(_playQueue[1]);
+    _refreshRecommendations();
+    notifyListeners();
+    unawaited(_cacheRecommendationCandidates());
+    unawaited(_prefetchNextTrack());
   }
 
   Future<void> _loadLastFmMetadata(PlayerTrack track) async {
@@ -1485,6 +1522,7 @@ class PlayerController extends ChangeNotifier {
 
   bool _hasNextQueuedTrack() {
     if (_playQueue.isEmpty) return false;
+    if (_repeatMode == PlaybackRepeatMode.all && _playQueue.length > 0) return true;
     final currentIndex = _playQueue.indexWhere(
       (item) => _sameTrack(item, _currentTrack),
     );
@@ -1493,28 +1531,43 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _playNextFromQueue() async {
+    final currentTrack = _currentTrack;
     var currentIndex = _playQueue.indexWhere(
-      (item) => _sameTrack(item, _currentTrack),
+      (item) => _sameTrack(item, currentTrack),
     );
-    var nextIndex = currentIndex < 0 ? 0 : currentIndex + 1;
 
-    // The user may press Next before the asynchronous radio request finishes,
-    // or the current queue may have been exhausted. Fetch recommendations
-    // synchronously on demand before declaring that there is no next track.
-    if (nextIndex >= _playQueue.length) {
-      await _loadTrackRecommendations(_currentTrack);
-      currentIndex = _playQueue.indexWhere(
-        (item) => _sameTrack(item, _currentTrack),
-      );
-      nextIndex = currentIndex < 0 ? 0 : currentIndex + 1;
+    // Repeat-all wraps the existing queue immediately instead of requesting
+    // a fresh radio list when playback reaches its last item.
+    if (_repeatMode == PlaybackRepeatMode.all &&
+        currentIndex >= 0 &&
+        currentIndex + 1 >= _playQueue.length &&
+        _playQueue.isNotEmpty) {
+      await _playTrack(_playQueue.first, preserveQueue: true);
+      return;
     }
-    if (nextIndex >= _playQueue.length) {
+
+    // The radio request starts in the background when a track is selected.
+    // If the user skips before it finishes, wait for a fresh track-specific
+    // radio result instead of silently doing nothing.
+    if (currentIndex < 0 || currentIndex + 1 >= _playQueue.length) {
+      await _loadTrackRecommendations(currentTrack);
+      if (!_sameTrack(_currentTrack, currentTrack)) return;
+      currentIndex = _playQueue.indexWhere(
+        (item) => _sameTrack(item, currentTrack),
+      );
+    }
+
+    // Do not jump to an unrelated global chart or restart at queue index zero.
+    if (currentIndex < 0 || currentIndex + 1 >= _playQueue.length) {
+      if (_repeatMode == PlaybackRepeatMode.all && _playQueue.isNotEmpty) {
+        await _playTrack(_playQueue.first, preserveQueue: true);
+        return;
+      }
       _progress = 1;
-      _isResolvingTrack = false;
       notifyListeners();
       return;
     }
-    await playTrack(_playQueue[nextIndex]);
+    await _playTrack(_playQueue[currentIndex + 1], preserveQueue: true);
   }
 
   String? _takePrefetchedAudioFile(PlayerTrack track) {
@@ -1824,7 +1877,7 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
-  Future<void> _startPreview(PlayerTrack track) async {
+  Future<void> _startTrackPlayback(PlayerTrack track) async {
     if (!_isResolvingTrack) {
       _isResolvingTrack = true;
       notifyListeners();
@@ -1896,17 +1949,27 @@ class PlayerController extends ChangeNotifier {
         if (request != _audioRequest) return;
         _streamResolvedAt = DateTime.now();
         fullTrack = true;
-      } catch (_) {
+      } catch (error) {
         if (request != _audioRequest) return;
-        // Keep the short Deezer preview as a fallback if API or extraction is unavailable.
+        // Never silently downgrade a full-track request to Deezer's 30-second
+        // preview. Surface the source error instead of cutting the song short.
+        _playbackError = 'Не удалось получить полный аудиопоток: $error';
+        _isResolvingTrack = false;
+        _isPlaying = false;
+        _hasAudioSource = false;
+        _isFullTrackSource = false;
+        notifyListeners();
+        return;
       }
     }
 
-    url ??= track.previewUrl;
     if (url == null || url.isEmpty) {
-      _playbackError = 'Для этого трека Deezer не предоставил preview и не удалось получить аудиопоток.';
+      _playbackError =
+          'Не удалось получить полный аудиопоток для этого трека.';
       _isResolvingTrack = false;
       _isPlaying = false;
+      _hasAudioSource = false;
+      _isFullTrackSource = false;
       notifyListeners();
       return;
     }
@@ -2015,7 +2078,7 @@ class PlayerController extends ChangeNotifier {
           _currentTrack.localAudioPath == null &&
           _streamResolvedAt != null &&
           DateTime.now().difference(_streamResolvedAt!) > const Duration(hours: 5)) {
-        await _startPreview(_currentTrack);
+        await _startTrackPlayback(_currentTrack);
         return;
       }
       if (_hasAudioSource) {
@@ -2035,7 +2098,7 @@ class PlayerController extends ChangeNotifier {
         });
         return;
       }
-      await _startPreview(_currentTrack);
+      await _startTrackPlayback(_currentTrack);
     } catch (error) {
       _isResolvingTrack = false;
       _playbackError = error.toString();
@@ -2091,19 +2154,37 @@ class PlayerController extends ChangeNotifier {
 
   void previous() {
     final track = _currentTrack;
+    final currentPosition = position;
+    final playbackLength = currentPlaybackDuration;
+
+    // For normal-length tracks, the first press restarts the song. A second
+    // press at the beginning moves to the previous queue item.
+    if (playbackLength > const Duration(seconds: 20) &&
+        currentPosition > const Duration(seconds: 3)) {
+      unawaited(_audioPlayer.seek(Duration.zero));
+      _progress = 0;
+      notifyListeners();
+      return;
+    }
+
     if (track.deezerId != null) {
       unawaited(FlowLyApiService.instance.recordEvent(
         deezerId: track.deezerId!,
         eventType: 'skip',
-        playedMs: position.inMilliseconds,
+        playedMs: currentPosition.inMilliseconds,
         durationMs: track.duration.inMilliseconds,
       ));
     }
-    final queue = _playQueue.isNotEmpty ? _playQueue : catalog;
-    if (queue.isEmpty) return;
-    final index = queue.indexWhere((item) => _sameTrack(item, _currentTrack));
-    final previousIndex = index <= 0 ? 0 : index - 1;
-    unawaited(playTrack(queue[previousIndex]));
+    // Queue contents are a recommendation window, not playback history:
+    // selecting a new track replaces that window. Keep a separate history so
+    // Previous always returns to the track that was actually playing before.
+    if (_previousTracks.isEmpty) return;
+    final previousTrack = _previousTracks.removeLast();
+    unawaited(_playTrack(
+      previousTrack,
+      preserveQueue: false,
+      recordHistory: false,
+    ));
   }
 
   @override

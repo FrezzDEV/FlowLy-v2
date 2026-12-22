@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/data/api/flowly_api_service.dart';
 import 'player_controller.dart';
 import 'vertical_track_label.dart';
 
@@ -32,15 +33,11 @@ class BigPlayerContent extends StatefulWidget {
     required this.player,
     required this.active,
     required this.onOpenLyrics,
-    required this.onLyricsDragUpdate,
-    required this.onLyricsDragEnd,
   });
 
   final PlayerController player;
   final bool active;
   final VoidCallback onOpenLyrics;
-  final ValueChanged<double> onLyricsDragUpdate;
-  final ValueChanged<double> onLyricsDragEnd;
 
   @override
   State<BigPlayerContent> createState() => _BigPlayerContentState();
@@ -431,6 +428,46 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     );
   }
 
+  Future<void> _reportCurrentTrackAsAi() async {
+    final deezerId = _track.playerTrack.deezerId;
+    if (deezerId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: const Color(0xFF202329),
+        title: const Text('Пожаловаться на ИИ-трек'),
+        content: const Text(
+          'Отправить команде FlowLy жалобу на возможную ИИ-генерацию этого трека?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Отмена'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await FlowLyApiService.instance.reportAiTrack(deezerId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Жалоба отправлена')),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось отправить жалобу')),
+        );
+      }
+    }
+  }
+
   void _seek(double value) {
     _t = (value * _durationSeconds).clamp(0.0, _durationSeconds).toDouble();
     _shown = _t;
@@ -458,17 +495,161 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     super.dispose();
   }
 
+  Future<void> _showQueue() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF202020),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) => AnimatedBuilder(
+        animation: _player,
+        builder: (context, _) {
+          final tracks = _player.queue;
+          final currentIndex = _player.currentQueueIndex;
+          final visibleTracks =
+              tracks.isEmpty ? <PlayerTrack>[_player.currentTrack] : tracks;
+          return SafeArea(
+            child: SizedBox(
+              height: MediaQuery.sizeOf(sheetContext).height * .72,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      margin: const EdgeInsets.only(top: 12, bottom: 18),
+                      decoration: BoxDecoration(
+                        color: Colors.white30,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Очередь воспроизведения',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${visibleTracks.length} треков',
+                          style: const TextStyle(color: Colors.white54, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                      itemCount: visibleTracks.length,
+                      separatorBuilder: (_, __) =>
+                          const Divider(height: 1, color: Colors.white10),
+                      itemBuilder: (context, index) {
+                        final track = visibleTracks[index];
+                        final isCurrent = index == currentIndex ||
+                            (currentIndex < 0 && index == 0);
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(6),
+                            child: SizedBox(
+                              width: 46,
+                              height: 46,
+                              child: track.imageUrl != null && track.imageUrl!.isNotEmpty
+                                  ? Image.network(
+                                      track.imageUrl!,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, __, ___) => ColoredBox(
+                                        color: track.color,
+                                        child: const Icon(Icons.music_note_rounded,
+                                            color: Colors.white70),
+                                      ),
+                                    )
+                                  : ColoredBox(
+                                      color: track.color,
+                                      child: const Icon(Icons.music_note_rounded,
+                                          color: Colors.white70),
+                                    ),
+                            ),
+                          ),
+                          title: Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
+                            ),
+                          ),
+                          subtitle: Text(
+                            isCurrent ? 'Сейчас играет · ${track.artist}' : track.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: isCurrent ? Colors.white70 : Colors.white54,
+                              fontSize: 12,
+                            ),
+                          ),
+                          trailing: isCurrent
+                              ? const Icon(Icons.equalizer_rounded, color: Colors.white)
+                              : Text(
+                                  _formatSeconds(track.playbackDuration.inSeconds.toDouble()),
+                                  style: const TextStyle(color: Colors.white38, fontSize: 11),
+                                ),
+                          onTap: isCurrent
+                              ? () => Navigator.of(sheetContext).pop()
+                              : () {
+                                  Navigator.of(sheetContext).pop();
+                                  unawaited(_player.playQueuedTrack(track));
+                                },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final ink = scheme.onSurface;
     final duration = _durationSeconds;
+    final metadataWidth = (MediaQuery.sizeOf(context).width - 40 - 52)
+        .clamp(100.0, 10000.0);
+    final titlePainter = TextPainter(
+      text: TextSpan(
+        text: _track.title,
+        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700),
+      ),
+      textDirection: Directionality.of(context),
+      maxLines: 2,
+    )..layout(maxWidth: metadataWidth);
+    final titleLineCount = titlePainter.computeLineMetrics().length.clamp(1, 2);
+    final titleHeight = titleLineCount == 1 ? 30.0 : 58.0;
 
     return SingleChildScrollView(
       physics: const ClampingScrollPhysics(),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -476,50 +657,85 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    VerticalTrackLabel(
-                      text: _track.title,
-                      trackKey: _track.id,
-                      height: 58,
-                      duration: _reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 230),
-                      maxLines: 2,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    VerticalTrackLabel(
-                      text: _track.artist,
-                      trackKey: _track.id,
-                      height: 24,
-                      duration: _reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 210),
-                      style: const TextStyle(
-                        color: Colors.white70,
-                        fontSize: 16,
-                      ),
-                    ),
-                    if (_player.playbackError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 5),
-                        child: Text(
-                          _player.playbackError!,
-                          style: const TextStyle(
-                            color: Colors.white54,
-                            fontSize: 11,
+                    SizedBox(
+                      height: 88,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          VerticalTrackLabel(
+                            text: _track.title,
+                            trackKey: _track.id,
+                            height: titleHeight,
+                            duration: _reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 230),
+                            maxLines: 2,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 24,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                          VerticalTrackLabel(
+                            text: _track.artist,
+                            trackKey: _track.id,
+                            height: 24,
+                            duration: _reduceMotion
+                                ? Duration.zero
+                                : const Duration(milliseconds: 210),
+                            style: const TextStyle(
+                              color: Colors.white70,
+                              fontSize: 16,
+                            ),
+                          ),
+                          if (_player.playbackError != null)
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.bottomLeft,
+                                child: Text(
+                                  _player.playbackError!,
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 11,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            )
+                          else
+                            const Spacer(),
+                        ],
                       ),
+                    ),
                   ],
                 ),
               ),
               const SizedBox(width: 8),
+              SizedBox(
+                width: 44,
+                height: 44,
+                child: Center(
+                  child: PopupMenuButton<String>(
+                    tooltip: 'Пожаловаться',
+                    padding: EdgeInsets.zero,
+                    iconSize: 22,
+                    icon: const Icon(Icons.report_outlined, color: Colors.white70),
+                    color: const Color(0xFF24262B),
+                    onSelected: (value) {
+                      if (value == 'report_ai') unawaited(_reportCurrentTrackAsAi());
+                    },
+                    itemBuilder: (_) => [
+                      if (_track.playerTrack.deezerId != null)
+                        const PopupMenuItem(
+                          value: 'report_ai',
+                          child: Text('Пожаловаться: ИИ-трек'),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
               _LikeAction(
                 liked: _likes[_track.id] ?? _isFavorite(_track),
                 pop: _popAnim,
@@ -636,32 +852,36 @@ class _BigPlayerContentState extends State<BigPlayerContent>
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Semantics(
-            button: true,
-            label: 'Открыть текст песни',
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onOpenLyrics,
-              onVerticalDragUpdate: (details) =>
-                  widget.onLyricsDragUpdate(details.primaryDelta ?? 0),
-              onVerticalDragEnd: (details) =>
-                  widget.onLyricsDragEnd(details.primaryVelocity ?? 0),
-              child: const SizedBox(
-                width: double.infinity,
-                height: 64,
-                child: Center(
-                  child: Text(
-                    'Текст',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+          const SizedBox(height: 10),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              IconButton(
+                tooltip: switch (_player.repeatMode) {
+                  PlaybackRepeatMode.off => 'Повтор выключен',
+                  PlaybackRepeatMode.one => 'Повтор трека',
+                  PlaybackRepeatMode.all => 'Повтор очереди',
+                },
+                onPressed: _player.cycleRepeatMode,
+                color: _player.repeatMode == PlaybackRepeatMode.off ? Colors.white60 : Colors.white,
+                icon: Icon(
+                  _player.repeatMode == PlaybackRepeatMode.one
+                      ? Icons.repeat_one_rounded
+                      : Icons.repeat_rounded,
                 ),
               ),
-            ),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onOpenLyrics,
+                child: const _LyricsLetterButton(),
+              ),
+              IconButton(
+                tooltip: 'Очередь',
+                onPressed: () => unawaited(_showQueue()),
+                color: Colors.white,
+                icon: const Icon(Icons.queue_music_rounded),
+              ),
+            ],
           ),
         ],
       ),
@@ -1126,4 +1346,33 @@ class _DeleteDialog extends StatelessWidget {
       ),
     );
   }
+}
+
+class _LyricsLetterButton extends StatelessWidget {
+  const _LyricsLetterButton();
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Текст песни',
+        child: Container(
+          width: 34,
+          height: 34,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xFF24262B),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: const Text(
+            'Т',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w900,
+              height: 1,
+              letterSpacing: -1.2,
+            ),
+          ),
+        ),
+      );
 }

@@ -15,15 +15,11 @@ class LyricsImmersiveLayer extends StatefulWidget {
     required this.player,
     required this.progress,
     required this.onClose,
-    required this.onDragUpdate,
-    required this.onDragEnd,
   });
 
   final PlayerController player;
   final double progress;
   final VoidCallback onClose;
-  final ValueChanged<double> onDragUpdate;
-  final ValueChanged<double> onDragEnd;
 
   @override
   State<LyricsImmersiveLayer> createState() => _LyricsImmersiveLayerState();
@@ -31,7 +27,9 @@ class LyricsImmersiveLayer extends StatefulWidget {
 
 class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     with TickerProviderStateMixin {
-  static const double _lineExtent = 84;
+  static const double _lineExtent = 112;
+  static const Duration _lyricsLeadIn = Duration(milliseconds: 150);
+  static const int _fallbackSweepMaxMs = 7000;
 
   late final Ticker _positionTicker;
   final ScrollController _scroll = ScrollController();
@@ -43,7 +41,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   String? _loadedTrackId;
   int _request = 0;
   int _lastScrolledLine = -1;
-  Duration _lastPositionCheck = Duration.zero;
 
   String _trackId(PlayerTrack track) =>
       track.deezerId?.toString() ?? '${track.title}|${track.artist}';
@@ -51,11 +48,9 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
   @override
   void initState() {
     super.initState();
-    _positionTicker = createTicker((elapsed) {
-      if (elapsed - _lastPositionCheck < const Duration(milliseconds: 80)) {
-        return;
-      }
-      _lastPositionCheck = elapsed;
+    _positionTicker = createTicker((_) {
+      // Sample the audio clock every frame so the LRC shader does not inherit
+      // the coarse 200 ms cadence of positionStream notifications.
       final position = widget.player.position;
       if (_playbackPosition.value != position) {
         _playbackPosition.value = position;
@@ -127,7 +122,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     var low = 0;
     var high = lines.length - 1;
     var result = -1;
-    final milliseconds = position.inMilliseconds;
+    final milliseconds = (position + _lyricsLeadIn).inMilliseconds;
     while (low <= high) {
       final middle = (low + high) >> 1;
       if (lines[middle].time.inMilliseconds <= milliseconds) {
@@ -159,7 +154,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
       const contentTop = 20.0;
       final target = contentTop +
           (active * _lineExtent) -
-          (_scroll.position.viewportDimension * .35);
+          (_scroll.position.viewportDimension * .5);
       final offset = target
           .clamp(0.0, _scroll.position.maxScrollExtent)
           .toDouble();
@@ -215,45 +210,34 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
     List<LyricsLine> lines,
   ) {
     final distance = active < 0 ? 2 : (index - active).abs();
-    final opacity = distance == 0
-        ? 1.0
-        : distance == 1
-            ? .66
-            : distance == 2
-                ? .46
-                : .28;
-    final scale = distance == 0 ? 1.025 : distance == 1 ? .99 : .96;
+    final opacity = distance == 0 ? 1.0 : distance == 1 ? .42 : .16;
+    final scale = distance == 0 ? 1.02 : distance == 1 ? .96 : .93;
     final delay = math.min(index, 12) * .018;
-    final entrance =
-        ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
-
-    // The active line fills left-to-right between its timestamp and the
-    // next lyric timestamp. Finished lines remain white; upcoming stay gray.
+    final entrance = ((widget.progress - delay) / .72).clamp(0.0, 1.0).toDouble();
     var fill = index < active ? 1.0 : 0.0;
     if (index == active) {
-      final start = line.time.inMilliseconds;
-      final end = index + 1 < lines.length
+      final startMs = line.time.inMilliseconds;
+      final nextMs = index + 1 < lines.length
           ? lines[index + 1].time.inMilliseconds
           : widget.player.currentTrack.duration.inMilliseconds;
-      fill = ((position.inMilliseconds - start) / math.max(1, end - start))
-          .clamp(0.0, 1.0)
-          .toDouble();
+      final effectiveMs = position.inMilliseconds + _lyricsLeadIn.inMilliseconds;
+      // LRC содержит только тайминг начала каждой строки. Поэтому волна
+      // проходит всю строку за интервал до следующего LRC-тimestamp, как в
+      // эталонной реализации, а не обрывается через фиксированные 7 секунд.
+      final intervalMs = (nextMs - startMs).clamp(200, 60000);
+      final durationMs = math.min(intervalMs, _fallbackSweepMaxMs);
+      fill = ((effectiveMs - startMs) / durationMs)
+          .clamp(0.0, 1.0).toDouble();
     }
 
-    // Hide ad-libs/backing vocals in parentheses until their line starts.
-    final revealParentheses = index <= active;
-    final parts = line.text.split(RegExp(r'(\([^)]*\))'));
-    final spans = <TextSpan>[];
-    for (final part in parts) {
-      if (part.isEmpty) continue;
-      final parenthetical = part.startsWith('(') && part.endsWith(')');
-      spans.add(TextSpan(
-        text: part,
-        style: parenthetical && !revealParentheses
-            ? const TextStyle(color: Colors.transparent)
-            : null,
-      ));
-    }
+    final baseStyle = TextStyle(
+      color: Colors.white,
+      fontSize: distance == 0 ? 25 : 22,
+      height: 1.22,
+      fontWeight: distance == 0 ? FontWeight.w700 : FontWeight.w600,
+    );
+    final totalDuration = math.max(1, widget.player.currentPlaybackDuration.inMilliseconds);
+    final seekFraction = (line.time.inMilliseconds / totalDuration).clamp(0.0, 1.0).toDouble();
 
     return Opacity(
       opacity: opacity * entrance,
@@ -264,34 +248,155 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
           alignment: Alignment.centerLeft,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: ShaderMask(
-                blendMode: BlendMode.srcIn,
-                shaderCallback: (bounds) => LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: const [
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                if (line.syllables.isNotEmpty) {
+                  const syllableEdgeWidth = .12;
+                  final timedSpans = <TextSpan>[];
+                  for (final syllable in line.syllables) {
+                    final characters = syllable.text.runes.toList(growable: false);
+                    final durationMs = math.max(
+                      1,
+                      syllable.end.inMilliseconds - syllable.start.inMilliseconds,
+                    );
+                    final progress = ((position.inMilliseconds -
+                                syllable.start.inMilliseconds) /
+                            durationMs)
+                        .clamp(0.0, 1.0)
+                        .toDouble();
+                    for (var characterIndex = 0;
+                        characterIndex < characters.length;
+                        characterIndex++) {
+                      final x = (characterIndex + 1) /
+                          math.max(1, characters.length);
+                      final linear = ((progress + syllableEdgeWidth - x) /
+                              syllableEdgeWidth)
+                          .clamp(0.0, 1.0)
+                          .toDouble();
+                      final reveal = linear * linear * (3 - 2 * linear);
+                      timedSpans.add(TextSpan(
+                        text: String.fromCharCode(characters[characterIndex]),
+                        style: TextStyle(
+                          color: Color.lerp(
+                            const Color(0xFF777777),
+                            Colors.white,
+                            reveal,
+                          ),
+                        ),
+                      ));
+                    }
+                  }
+                  return Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => widget.player.seek(seekFraction),
+                      splashColor: Colors.white10,
+                      highlightColor: Colors.transparent,
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: Text.rich(
+                          TextSpan(children: timedSpans),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: baseStyle,
+                        ),
+                      ),
+                    ),
+                  );
+                }
+
+                final plain = line.text;
+                final painter = TextPainter(
+                  text: TextSpan(text: plain, style: baseStyle),
+                  textDirection: Directionality.of(context),
+                  maxLines: 3,
+                )..layout(maxWidth: constraints.maxWidth);
+                final metrics = painter.computeLineMetrics();
+                final runeOffsets = <int>[];
+                var offset = 0;
+                for (final rune in plain.runes) {
+                  runeOffsets.add(offset);
+                  offset += String.fromCharCode(rune).length;
+                }
+                final positions = <double>[];
+                for (final runeOffset in runeOffsets) {
+                  final caret = painter.getOffsetForCaret(
+                    TextPosition(offset: runeOffset),
+                    Rect.zero,
+                  );
+                  final metricIndex = metrics.indexWhere((metric) =>
+                    caret.dy >= metric.baseline - metric.ascent - 1 &&
+                    caret.dy <= metric.baseline + metric.descent + 1);
+                  final metric = metricIndex >= 0 ? metrics[metricIndex] : (metrics.isNotEmpty ? metrics.first : null);
+                  // Treat a wrapped lyric as one continuous reading line.
+                  // A horizontal shader over the whole Text widget paints the
+                  // same progress on every wrapped row, which makes several
+                  // rows turn white simultaneously.
+                  final visualLine = metricIndex < 0 ? 0 : metricIndex;
+                  final withinLine = metric == null || metric.width <= 0
+                      ? 0.0
+                      : (caret.dx / metric.width).clamp(0.0, 1.0).toDouble();
+                  positions.add(
+                    ((visualLine + withinLine) / math.max(1, metrics.length))
+                        .clamp(0.0, 1.0)
+                        .toDouble(),
+                  );
+                }
+
+                // LRC не даёт тайминги отдельных слов, поэтому создаём
+                // мягкую границу волны по координате каждого символа.
+                // Цвет символа плавно смешивается от серого к белому:
+                // буква не переключается целиком в один кадр.
+                const edgeWidth = .12;
+                final spans = <TextSpan>[];
+                var runeIndex = 0;
+                for (final rune in plain.runes) {
+                  final character = String.fromCharCode(rune);
+                  final x = positions.isEmpty ? 0.0 : positions[runeIndex];
+                  final double reveal;
+                  if (index < active) {
+                    reveal = 1;
+                  } else if (index > active || positions.isEmpty) {
+                    reveal = 0;
+                  } else {
+                    final wave =
+                        math.sin((x * 2.4 - fill * 7.0) * math.pi) * .045;
+                    final linear = ((fill + wave + edgeWidth - x) / edgeWidth)
+                        .clamp(0.0, 1.0).toDouble();
+                    // Keep the moving wave contour while softening each
+                    // character's transition from grey to white.
+                    reveal = linear * linear * (3 - 2 * linear);
+                  }
+                  final color = Color.lerp(
+                    const Color(0xFF777777),
                     Colors.white,
-                    Colors.white,
-                    Color(0xFF777777),
-                    Color(0xFF777777),
-                  ],
-                  stops: [0, fill, fill, 1],
-                ).createShader(bounds),
-                child: Text.rich(
-                  TextSpan(children: spans),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: distance == 0 ? 25 : 22,
-                    height: 1.22,
-                    fontWeight:
-                        distance == 0 ? FontWeight.w700 : FontWeight.w600,
+                    reveal,
+                  )!;
+                  spans.add(TextSpan(
+                    text: character,
+                    style: TextStyle(color: color),
+                  ));
+                  runeIndex++;
+                }
+
+                return Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: () => widget.player.seek(seekFraction),
+                    splashColor: Colors.white10,
+                    highlightColor: Colors.transparent,
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: Text.rich(
+                        TextSpan(children: spans),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: baseStyle,
+                      ),
+                    ),
                   ),
-                ),
-              ),
+                );
+              },
             ),
           ),
         ),
@@ -450,10 +555,6 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: widget.onClose,
-              onVerticalDragUpdate: (details) =>
-                  widget.onDragUpdate(details.primaryDelta ?? 0),
-              onVerticalDragEnd: (details) =>
-                  widget.onDragEnd(details.primaryVelocity ?? 0),
               child: const SizedBox.expand(),
             ),
           ),

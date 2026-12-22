@@ -14,7 +14,9 @@ Future<void> initFlowLyAudioService() async {
       androidNotificationChannelName: 'Воспроизведение FlowLy',
       androidNotificationChannelDescription:
           'Управление текущим треком из шторки уведомлений',
-      androidNotificationOngoing: true,
+      // Paused media notifications must be dismissible with a horizontal swipe.
+      // While audio is active, the foreground media service keeps playback protected.
+      androidNotificationOngoing: false,
       androidStopForegroundOnPause: true,
       androidShowNotificationBadge: false,
       androidNotificationIcon: 'drawable/ic_stat_flowly',

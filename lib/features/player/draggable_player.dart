@@ -1,8 +1,6 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
-import 'package:flutter/scheduler.dart';
 import 'animated_music_player.dart' show AlbumCover;
 import 'big_player_content.dart';
 import 'lyrics_overlay.dart';
@@ -37,111 +35,173 @@ class DraggableViewState extends State<DraggableView>
 
   late final AnimationController _progress;
   late final AnimationController _lyricsProgress;
-  bool _lyricsGestureActive = false;
-  bool _lyricsOpen = false;
-  bool _playerClosing = false;
-  bool _dragStarted = false;
-  bool _dragUsesLyrics = false;
+  late final AnimationController _coverReveal;
+  bool _transitionLocked = false;
   final PlayerController _player = PlayerController.instance;
+  late PlayerTrack _coverTrack;
+  PlayerTrack? _incomingTrack;
+  bool _coverForward = true;
 
   bool get isOpen => _progress.value > 0.5;
 
   @override
   void initState() {
     super.initState();
+    _coverTrack = _player.currentTrack;
     _progress = AnimationController(vsync: this, value: 0);
     _lyricsProgress = AnimationController(vsync: this, duration: _transitionDuration);
+    _coverReveal = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    )..addStatusListener(_onCoverRevealStatus);
+    _player.addListener(_onPlayerTrackChanged);
+  }
+
+  void _onCoverRevealStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    final incoming = _incomingTrack;
+    if (incoming == null) return;
+    setState(() {
+      _coverTrack = incoming;
+      _incomingTrack = null;
+    });
+    _coverReveal.value = 0;
+  }
+
+  void _onPlayerTrackChanged() {
+    final next = _player.currentTrack;
+    if (identical(next, _coverTrack) || identical(next, _incomingTrack)) return;
+
+    // In the collapsed mini-player, swap the cover immediately without a reveal.
+    if (_progress.value < 0.5) {
+      _coverReveal
+        ..stop()
+        ..value = 0;
+      _coverTrack = next;
+      _incomingTrack = null;
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Finish an interrupted reveal first, so rapid next/previous taps never leave stale art.
+    if (_incomingTrack != null) {
+      _coverTrack = _incomingTrack!;
+      _incomingTrack = null;
+      _coverReveal.stop();
+      _coverReveal.value = 0;
+    }
+
+    final catalog = PlayerController.catalog;
+    final oldIndex = catalog.indexOf(_coverTrack);
+    final newIndex = catalog.indexOf(next);
+    _coverForward = oldIndex < 0 || newIndex < 0
+        ? true
+        : newIndex == (oldIndex + 1) % catalog.length;
+    _incomingTrack = next;
+    _coverReveal.duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 1500);
+    if (mounted) setState(() {});
+    _coverReveal.forward(from: 0);
   }
 
   @override
   void dispose() {
+    _player.removeListener(_onPlayerTrackChanged);
+    _coverReveal
+      ..removeStatusListener(_onCoverRevealStatus)
+      ..dispose();
     _progress.dispose();
     _lyricsProgress.dispose();
     super.dispose();
   }
 
-  Future<void> _animateController(
-    AnimationController controller,
-    double target, {
-    VoidCallback? onCompleted,
-  }) async {
-    controller.stop();
+  Future<void> open() async {
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.value > 0.01) {
+      return;
+    }
+    _transitionLocked = true;
     try {
-      await controller.animateTo(
-        target,
+      widget.onOpenStateChanged?.call(true);
+      await _progress.animateTo(
+        1,
         duration: _transitionDuration,
         curve: Curves.easeOutCubic,
-      ).orCancel;
-      if (mounted) onCompleted?.call();
-    } on TickerCanceled {
-      // A newer gesture or command has taken control of this transition.
+      );
+    } finally {
+      _transitionLocked = false;
     }
-  }
-
-  Future<void> open() async {
-    if (!mounted || _lyricsProgress.value > 0.01) return;
-    _playerClosing = false;
-    widget.onOpenStateChanged?.call(true);
-    await _animateController(_progress, 1);
   }
 
   Future<void> close() async {
-    if (!mounted || _lyricsProgress.value > 0.01) return;
-    _playerClosing = true;
-    await _animateController(
-      _progress,
-      0,
-      onCompleted: () => widget.onOpenStateChanged?.call(false),
-    );
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.value > 0.01) {
+      return;
+    }
+    _transitionLocked = true;
+    try {
+      await _progress.animateTo(
+        0,
+        duration: _transitionDuration,
+        curve: Curves.easeOutCubic,
+      );
+      if (mounted) widget.onOpenStateChanged?.call(false);
+    } finally {
+      _transitionLocked = false;
+    }
   }
 
   Future<void> openLyrics() async {
-    if (!mounted || _progress.value < .5) return;
-    _lyricsOpen = true;
-    await _animateController(_lyricsProgress, 1);
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _progress.value < .5) {
+      return;
+    }
+    _transitionLocked = true;
+    try {
+      await _lyricsProgress.animateTo(
+        1,
+        duration: _transitionDuration,
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      _transitionLocked = false;
+    }
   }
 
   Future<void> closeLyrics() async {
-    if (!mounted || _lyricsProgress.value <= 0) return;
-    _lyricsOpen = false;
-    await _animateController(_lyricsProgress, 0);
-  }
-
-  void _updateLyricsDrag(double delta) {
-    if (!mounted) return;
-    _lyricsGestureActive = true;
-    _lyricsProgress.stop();
-    final range = MediaQuery.sizeOf(context).height * .78;
-    if (range > 0) {
-      _lyricsProgress.value =
-          (_lyricsProgress.value - delta / range).clamp(0.0, 1.0).toDouble();
-    }
-  }
-
-  Future<void> _endLyricsDrag(double velocity) async {
-    if (!mounted) {
-      _lyricsGestureActive = false;
+    if (!mounted ||
+        _transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.value <= 0) {
       return;
     }
-    final target = velocity.abs() > 420
-        ? (velocity < 0 ? 1.0 : 0.0)
-        : (_lyricsProgress.value > .35 ? 1.0 : 0.0);
-    _lyricsGestureActive = false;
-    _lyricsOpen = target == 1;
-    await _animateController(_lyricsProgress, target);
+    _transitionLocked = true;
+    try {
+      await _lyricsProgress.animateTo(
+        0,
+        duration: _transitionDuration,
+        curve: Curves.easeOutCubic,
+      );
+    } finally {
+      _transitionLocked = false;
+    }
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
-    final delta = details.primaryDelta ?? 0;
-    if (!_dragStarted) {
-      _dragStarted = true;
-      _dragUsesLyrics = _lyricsProgress.value > 0.01 ||
-          (!_playerClosing && _progress.value > .5 && delta < 0);
-    }
-    if (_dragUsesLyrics) {
-      _updateLyricsDrag(delta);
+    if (_transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.isAnimating ||
+        _lyricsProgress.value > 0.01) {
       return;
     }
+    final delta = details.primaryDelta ?? 0;
     final range = MediaQuery.sizeOf(context).height - _miniHeight;
     if (range <= 0) return;
     _progress.stop();
@@ -150,11 +210,10 @@ class DraggableViewState extends State<DraggableView>
   }
 
   Future<void> _onDragEnd(DragEndDetails details) async {
-    final usesLyrics = _dragUsesLyrics;
-    _dragStarted = false;
-    _dragUsesLyrics = false;
-    if (usesLyrics || _lyricsGestureActive) {
-      await _endLyricsDrag(details.primaryVelocity ?? 0);
+    if (_transitionLocked ||
+        _progress.isAnimating ||
+        _lyricsProgress.isAnimating ||
+        _lyricsProgress.value > 0.01) {
       return;
     }
     final velocity = details.primaryVelocity ?? 0;
@@ -217,21 +276,22 @@ class DraggableViewState extends State<DraggableView>
           const Color(0xFF191919),
         );
         final miniOpacity = 1 - _remap(t, 0, 0.3);
-        final expandedOpacity = _remap(t, 0.3, 1);
+        final expandedOpacity = _remap(t, 0.5, 1);
 
         return Align(
           alignment: Alignment.bottomCenter,
           child: Padding(
             padding: EdgeInsets.only(bottom: bottomMargin),
             child: GestureDetector(
+              key: const ValueKey('draggable_player_surface'),
               behavior: HitTestBehavior.opaque,
               // Every part of the mini-player bar opens the full player;
               // child controls keep their own tap handlers.
               onTap: () {
                 if (_progress.value < 0.5) open();
               },
-              onVerticalDragUpdate: _onDragUpdate,
-              onVerticalDragEnd: _onDragEnd,
+              onVerticalDragUpdate: lyricsT > 0.01 ? null : _onDragUpdate,
+              onVerticalDragEnd: lyricsT > 0.01 ? null : _onDragEnd,
               child: Container(
                 width: cardWidth,
                 height: cardHeight,
@@ -276,7 +336,6 @@ class DraggableViewState extends State<DraggableView>
                         ignoring: lyricsT < .45,
                         child: LyricsImmersiveLayer(
                           player: _player, progress: lyricsT, onClose: closeLyrics,
-                          onDragUpdate: _updateLyricsDrag, onDragEnd: _endLyricsDrag,
                         ),
                       ),
                     ),
@@ -290,7 +349,39 @@ class DraggableViewState extends State<DraggableView>
                       borderRadius: BorderRadius.circular(
                         lerpDouble(lerpDouble(3.2, 28, t)!, 10, lyricsT)!,
                       ),
-                      child: _demoTintedCover(track, artSize),
+                      child: AnimatedBuilder(
+                        animation: _coverReveal,
+                        builder: (context, _) {
+                          // Mini-player art changes immediately; the circular
+                          // reveal is reserved for the expanded player.
+                          if (_progress.value < 0.5) {
+                            return _demoTintedCover(track, artSize);
+                          }
+                          return Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              _demoTintedCover(_coverTrack, artSize),
+                              if (_incomingTrack != null)
+                                ClipRRect(
+                                  clipBehavior: Clip.antiAliasWithSaveLayer,
+                                  borderRadius: BorderRadius.circular(artSize * .08),
+                                  child: ClipPath(
+                                    clipper: _TrackCircleRevealClipper(
+                                      t: Curves.easeInOutCubic.transform(
+                                        _coverReveal.value,
+                                      ),
+                                      forward: _coverForward,
+                                    ),
+                                    child: _demoTintedCover(
+                                      _incomingTrack!,
+                                      artSize,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          );
+                        },
+                      ),
                     ),
                   ),
                   Positioned(
@@ -391,8 +482,6 @@ class DraggableViewState extends State<DraggableView>
                                 child: BigPlayerContent(
                                   player: _player, active: t > .5,
                                   onOpenLyrics: openLyrics,
-                                  onLyricsDragUpdate: _updateLyricsDrag,
-                                  onLyricsDragEnd: _endLyricsDrag,
                                 ),
                               ),
                             ),
@@ -449,13 +538,11 @@ class DraggableViewState extends State<DraggableView>
                         child: Opacity(
                           opacity: expandedOpacity,
                           child: GestureDetector(
+                          key: const ValueKey('player_save_track_to_playlist'),
                           behavior: HitTestBehavior.opaque,
                           onTap: () {
-                            if (_lyricsOpen) {
-                              closeLyrics();
-                            } else {
-                              showSaveTrackToPlaylistSheet(context, track);
-                            }
+                            if (lyricsT > .5) { closeLyrics(); }
+                            else { showSaveTrackToPlaylistSheet(context, track); }
                           },
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 180),
@@ -469,14 +556,11 @@ class DraggableViewState extends State<DraggableView>
                               children: [
                                 Opacity(
                                   opacity: 1 - lyricsT,
-                                  child: Transform.rotate(
-                                    angle: math.pi / 2,
-                                    child: const Icon(
-                                      Icons.more_horiz_rounded,
+                                  child: const Icon(
+                                      Icons.playlist_add_rounded,
                                       color: Colors.white,
                                       size: 23,
                                     ),
-                                  ),
                                 ),
                                 Opacity(
                                   opacity: lyricsT,
@@ -538,3 +622,29 @@ class _ActionButton extends StatelessWidget {
 
 
 /// Reveals the incoming track cover from a circle growing below the artwork.
+class _TrackCircleRevealClipper extends CustomClipper<Path> {
+  const _TrackCircleRevealClipper({required this.t, required this.forward});
+
+  final double t;
+  final bool forward;
+
+  @override
+  Path getClip(Size size) {
+    // Start clearly inside the cover, not on its clipped corner.
+    final center = Offset(
+      size.width * (forward ? .82 : .18),
+      size.height * .82,
+    );
+    return Path()
+      ..addOval(
+        Rect.fromCircle(
+          center: center,
+          radius: size.width * 1.65 * t,
+        ),
+      );
+  }
+
+  @override
+  bool shouldReclip(covariant _TrackCircleRevealClipper oldClipper) =>
+      oldClipper.t != t || oldClipper.forward != forward;
+}

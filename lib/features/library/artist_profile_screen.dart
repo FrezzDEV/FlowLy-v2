@@ -17,8 +17,8 @@ class ArtistProfileScreen extends StatefulWidget {
 
 class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
   late Future<void> _load;
-  DeezerArtistData? _artist;
-  List<DeezerAlbumData> _albums = const [];
+  Map<String, dynamic>? _artist;
+  List<Map<String, dynamic>> _albums = const [];
   List<PlayerTrack> _topTracks = const [];
   final Set<int> _busyAlbums = <int>{};
   final PlayerController _player = PlayerController.instance;
@@ -31,14 +31,14 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
 
   Future<void> _loadArtist() async {
     final results = await Future.wait([
-      DeezerService.instance.fetchArtist(widget.artistId),
+      DeezerService.instance.fetchArtistDetails(widget.artistId),
       DeezerService.instance.fetchArtistAlbums(widget.artistId),
-      DeezerService.instance.fetchArtistTopTracks(widget.artistId),
+      DeezerService.instance.fetchArtistTracks(widget.artistId, limit: 50),
     ]);
     if (!mounted) return;
     setState(() {
-      _artist = results[0] as DeezerArtistData;
-      _albums = results[1] as List<DeezerAlbumData>;
+      _artist = results[0] as Map<String, dynamic>;
+      _albums = results[1] as List<Map<String, dynamic>>;
       _topTracks = (results[2] as List<DeezerTrackData>).map(_toPlayerTrack).toList();
     });
   }
@@ -60,16 +60,26 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     albumTrackCount: item.albumTrackCount,
   );
 
-  Future<List<PlayerTrack>> _albumTracks(DeezerAlbumData album) async =>
-      (await DeezerService.instance.fetchAlbumTracks(album)).map(_toPlayerTrack).toList();
+  int _albumId(Map<String, dynamic> album) => (album['id'] as num?)?.toInt() ?? 0;
+  String _albumTitle(Map<String, dynamic> album) => (album['title'] ?? 'Альбом').toString();
+  String _albumCover(Map<String, dynamic> album) => (album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? '').toString();
+  String _albumRelease(Map<String, dynamic> album) => (album['release_date'] ?? '').toString();
+  int _albumTrackCount(Map<String, dynamic> album) => (album['nb_tracks'] as num?)?.toInt() ?? 0;
 
-  Future<void> _toggleBookmark(DeezerAlbumData album) async {
-    if (_busyAlbums.contains(album.id)) return;
-    setState(() => _busyAlbums.add(album.id));
+  Future<List<PlayerTrack>> _albumTracks(Map<String, dynamic> album) async =>
+      (await DeezerService.instance.fetchAlbumTracks(
+        _albumId(album), albumFallback: album,
+      )).map(_toPlayerTrack).toList();
+
+  Future<void> _toggleBookmark(Map<String, dynamic> album) async {
+    final albumId = _albumId(album);
+    final title = _albumTitle(album);
+    if (albumId <= 0 || _busyAlbums.contains(albumId)) return;
+    setState(() => _busyAlbums.add(albumId));
     try {
-      final saved = _player.isAlbumSaved(album.id)
-          ? await _player.toggleSavedAlbum(albumId: album.id, title: album.title, tracks: const [])
-          : await _player.toggleSavedAlbum(albumId: album.id, title: album.title, tracks: await _albumTracks(album));
+      final saved = _player.isAlbumSaved(albumId)
+          ? await _player.toggleSavedAlbum(albumId: albumId, title: title, tracks: const [])
+          : await _player.toggleSavedAlbum(albumId: albumId, title: title, tracks: await _albumTracks(album));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(saved ? 'Альбом сохранён в библиотеке' : 'Альбом удалён из библиотеки'),
@@ -81,21 +91,21 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busyAlbums.remove(album.id));
+      if (mounted) setState(() => _busyAlbums.remove(albumId));
     }
   }
 
-  Future<void> _openAlbum(DeezerAlbumData album) async {
+  Future<void> _openAlbum(Map<String, dynamic> album) async {
     try {
       final tracks = await _albumTracks(album);
       if (!mounted) return;
       Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => CatalogCollectionScreen(
-          title: album.title,
+          title: _albumTitle(album),
           tracks: tracks,
-          imageUrl: album.coverUrl,
-          trackCount: album.trackCount,
-          albumId: album.id,
+          imageUrl: _albumCover(album),
+          trackCount: _albumTrackCount(album),
+          albumId: _albumId(album),
         ),
       ));
     } catch (_) {
@@ -129,22 +139,25 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
             );
           }
           final artist = _artist!;
+          final artistName = (artist['name'] ?? widget.fallbackTrack.artist).toString();
+          final artistPicture = (artist['picture_xl'] ?? artist['picture_big'] ?? artist['picture_medium'] ?? widget.fallbackTrack.artistImageUrl ?? '').toString();
+          final fans = (artist['nb_fan'] ?? artist['fans'] ?? 0).toString();
           return ListView(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
             children: [
-              if (artist.pictureUrl.isNotEmpty)
+              if (artistPicture.isNotEmpty)
                 Center(
                   child: ClipOval(
-                    child: Image.network(artist.pictureUrl, width: 156, height: 156, fit: BoxFit.cover,
+                    child: Image.network(artistPicture, width: 156, height: 156, fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => const SizedBox(width: 156, height: 156, child: Icon(Icons.person, size: 80))),
                   ),
                 )
               else
                 const Center(child: CircleAvatar(radius: 78, child: Icon(Icons.person, size: 76))),
               const SizedBox(height: 18),
-              Text(artist.name, textAlign: TextAlign.center, style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w800)),
+              Text(artistName, textAlign: TextAlign.center, style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w800)),
               const SizedBox(height: 6),
-              Text('${artist.fans} слушателей · ${_albums.length} альбомов',
+              Text('$fans слушателей · ${_albums.length} альбомов',
                 textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54)),
               const SizedBox(height: 28),
               const Text('Популярные треки', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
@@ -172,19 +185,19 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
                   contentPadding: EdgeInsets.zero,
                   leading: ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: album.coverUrl.isEmpty
+                    child: _albumCover(album).isEmpty
                       ? const SizedBox(width: 54, height: 54, child: Icon(Icons.album_rounded))
-                      : Image.network(album.coverUrl, width: 54, height: 54, fit: BoxFit.cover),
+                      : Image.network(_albumCover(album), width: 54, height: 54, fit: BoxFit.cover),
                   ),
-                  title: Text(album.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text('${album.releaseDate.isEmpty ? '' : '${album.releaseDate} · '}${album.trackCount} треков',
+                  title: Text(_albumTitle(album), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${_albumRelease(album).isEmpty ? '' : '${_albumRelease(album)} · '}${_albumTrackCount(album)} треков',
                     style: const TextStyle(color: Colors.white54)),
                   trailing: IconButton(
-                    tooltip: _player.isAlbumSaved(album.id) ? 'Убрать из библиотеки' : 'Сохранить альбом',
-                    onPressed: _busyAlbums.contains(album.id) ? null : () => _toggleBookmark(album),
-                    icon: _busyAlbums.contains(album.id)
+                    tooltip: _player.isAlbumSaved(_albumId(album)) ? 'Убрать из библиотеки' : 'Сохранить альбом',
+                    onPressed: _busyAlbums.contains(_albumId(album)) ? null : () => _toggleBookmark(album),
+                    icon: _busyAlbums.contains(_albumId(album))
                       ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                      : Icon(_player.isAlbumSaved(album.id) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded),
+                      : Icon(_player.isAlbumSaved(_albumId(album)) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded),
                   ),
                   onTap: () => _openAlbum(album),
                 ),
