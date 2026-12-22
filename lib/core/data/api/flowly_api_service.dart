@@ -580,6 +580,22 @@ class FlowLyApiService {
         final videoId = data['yt_video_id']?.toString();
         if (videoId == null ||
             !RegExp(r'^[A-Za-z0-9_-]{11}
+          throw const FlowLyApiException('API did not return a valid yt_video_id');
+        }
+        return videoId;
+      }
+
+      final transient = response.statusCode == 502 ||
+          response.statusCode == 503 ||
+          response.statusCode == 504;
+      if (transient && attempt < 2) {
+        await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
+        continue;
+      }
+      throw FlowLyApiException('FlowLy API HTTP ${response.statusCode}');
+    }
+    throw const FlowLyApiException('Stream lookup failed after retries');
+  }
 }
 
 class FlowLyApiException implements Exception {
