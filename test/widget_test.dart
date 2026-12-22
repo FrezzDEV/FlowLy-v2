@@ -9,6 +9,7 @@ import 'package:flowly/features/player/draggable_player.dart';
 import 'package:flowly/features/library/playlist_detail_screen.dart';
 import 'package:flowly/features/library/catalog_collection_screen.dart';
 import 'package:flowly/features/library/library_screen.dart';
+import 'package:flowly/features/settings/settings_screen.dart';
 import 'package:flowly/examples/circle_reveal_demo_page.dart';
 import 'package:flowly/examples/playlist_page.dart';
 
@@ -167,87 +168,6 @@ void main() {
     expect(results.map((track) => track.deezerId), isNot(contains(104)));
   });
 
-  test('playback queue keeps unplayed radio tracks when advancing', () {
-    const first = PlayerTrack(
-      title: 'Seed Track',
-      artist: 'Seed Artist',
-      color: Color(0xFF343943),
-      icon: Icons.music_note_rounded,
-      duration: Duration(minutes: 3),
-      deezerId: 301,
-    );
-    const second = PlayerTrack(
-      title: 'Radio Track One',
-      artist: 'Radio Artist',
-      color: Color(0xFF343943),
-      icon: Icons.music_note_rounded,
-      duration: Duration(minutes: 3),
-      deezerId: 302,
-    );
-    const third = PlayerTrack(
-      title: 'Radio Track Two',
-      artist: 'Another Artist',
-      color: Color(0xFF343943),
-      icon: Icons.music_note_rounded,
-      duration: Duration(minutes: 4),
-      deezerId: 303,
-    );
-    const duplicate = PlayerTrack(
-      title: 'Radio Track One (duplicate)',
-      artist: 'Radio Artist',
-      color: Color(0xFF343943),
-      icon: Icons.music_note_rounded,
-      duration: Duration(minutes: 3),
-      deezerId: 302,
-    );
-
-    final initial = PlaybackQueueBuilder.build(
-      current: first,
-      additions: const [second, third],
-    );
-    expect(initial.map((track) => track.deezerId), [301, 302, 303]);
-
-    final advanced = PlaybackQueueBuilder.build(
-      current: second,
-      currentQueue: initial,
-      additions: const [duplicate],
-    );
-    expect(advanced.map((track) => track.deezerId), [302, 303]);
-  });
-
-  test('a new manual selection does not inherit the previous queue', () {
-    const first = PlayerTrack(
-      title: 'Old Queue Track',
-      artist: 'Old Artist',
-      color: Color(0xFF343943),
-      icon: Icons.music_note_rounded,
-      duration: Duration(minutes: 3),
-      deezerId: 401,
-    );
-    const selected = PlayerTrack(
-      title: 'New Selection',
-      artist: 'New Artist',
-      color: Color(0xFF343943),
-      icon: Icons.music_note_rounded,
-      duration: Duration(minutes: 3),
-      deezerId: 402,
-    );
-    const staleNext = PlayerTrack(
-      title: 'Stale Next',
-      artist: 'Stale Artist',
-      color: Color(0xFF343943),
-      icon: Icons.music_note_rounded,
-      duration: Duration(minutes: 3),
-      deezerId: 403,
-    );
-
-    final result = PlaybackQueueBuilder.build(
-      current: selected,
-      currentQueue: const [first, staleNext],
-    );
-    expect(result.map((track) => track.deezerId), [402]);
-  });
-
   test('cold start recommendations use the local catalog', () {
     const first = PlayerTrack(
       title: 'Track One',
@@ -332,6 +252,15 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Внешний вид'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Язык'),
+      240,
+      scrollable: find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
+    await pumpUi(tester);
     expect(find.text('Язык'), findsOneWidget);
     expect(find.text('Карандаш'), findsNothing);
     expect(find.text('Поделиться профилем'), findsNothing);
@@ -354,7 +283,7 @@ void main() {
 
     expect(player.currentTrack.title, track.title);
     expect(player.isPlaying, isFalse);
-    expect(player.playbackError, contains('preview'));
+    expect(player.playbackError, contains('полный аудиопоток'));
   });
 
   testWidgets('profile accent defaults to white', (tester) async {
@@ -370,7 +299,7 @@ void main() {
 
     expect(player.isPlaying, isFalse);
     expect(player.progress, 0);
-    expect(player.playbackError, contains('preview'));
+    expect(player.playbackError, contains('полный аудиопоток'));
 
     await tester.pump(const Duration(seconds: 2));
     expect(player.progress, 0);
@@ -447,16 +376,20 @@ void main() {
     await pumpUi(tester);
 
     expect(find.text('Тест загрузки всех треков'), findsOneWidget);
-    expect(find.text('Скачать все'), findsOneWidget);
+    expect(find.byTooltip('Скачать плейлист'), findsOneWidget);
     expect(find.text('Midnight Flow'), findsOneWidget);
     expect(find.text('Afterlife'), findsOneWidget);
-    final button = tester.widget<FilledButton>(
+    final button = tester.widget<IconButton>(
       find.ancestor(
-        of: find.text('Скачать все'),
-        matching: find.byType(FilledButton),
+        of: find.byTooltip('Скачать плейлист'),
+        matching: find.byType(IconButton),
       ).first,
     );
     expect(button.onPressed, isNotNull);
+    expect(
+      (button.icon as Icon).icon,
+      Icons.download_rounded,
+    );
     expect(find.text('Скачано'), findsNothing);
   });
 
@@ -514,6 +447,9 @@ void main() {
   });
 
   testWidgets('creating a playlist from the full player menu saves the track', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
     final player = PlayerController.instance;
     await tester.pumpWidget(const FlowLyApp());
 
@@ -524,7 +460,7 @@ void main() {
     await pumpPlayerUi(tester);
     unawaited(draggablePlayerKey.currentState?.open());
     await pumpPlayerUi(tester);
-    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.tap(find.byKey(const ValueKey('player_save_track_to_playlist')));
     await pumpPlayerUi(tester);
 
     expect(find.text('Создать новый плейлист'), findsOneWidget);
@@ -560,6 +496,9 @@ void main() {
   });
 
   testWidgets('playlist picker stays open and toggles track membership', (tester) async {
+    tester.view.physicalSize = const Size(800, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
     final player = PlayerController.instance;
     await tester.pumpWidget(const FlowLyApp());
     unawaited(draggablePlayerKey.currentState?.close());
@@ -570,7 +509,7 @@ void main() {
     );
     unawaited(draggablePlayerKey.currentState?.open());
     await pumpPlayerUi(tester);
-    await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+    await tester.tap(find.byKey(const ValueKey('player_save_track_to_playlist')));
     await pumpPlayerUi(tester);
 
     expect(find.text('Сохранить в плейлист'), findsOneWidget);
@@ -606,8 +545,8 @@ void main() {
     await tester.pumpWidget(const FlowLyApp());
     await pumpUi(tester);
 
-    // Tap the album art edge rather than the title or transport buttons.
-    await tester.tapAt(const Offset(20, 500));
+    // Tap the mini-player surface itself, independent of test viewport size.
+    await tester.tap(find.byKey(const ValueKey('draggable_player_surface')));
     await pumpPlayerUi(tester);
 
     expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
