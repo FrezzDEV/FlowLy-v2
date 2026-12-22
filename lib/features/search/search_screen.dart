@@ -5,6 +5,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
 import '../player/player_controller.dart';
+import '../library/artist_profile_screen.dart';
 
 class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
@@ -225,11 +226,22 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
         ),
         title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white54),
+        subtitle: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: track.deezerArtistId == null
+              ? null
+              : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => ArtistProfileScreen(
+                      artistId: track.deezerArtistId!,
+                      fallbackTrack: track,
+                    ),
+                  )),
+          child: Text(
+            [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white54),
+          ),
         ),
         onTap: () async {
           if (searched) unawaited(_player.recordSelectedSearchTrack(track));

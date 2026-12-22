@@ -1058,6 +1058,34 @@ class PlayerController extends ChangeNotifier {
     return playlist;
   }
 
+
+  bool isAlbumSaved(int albumId) =>
+      _playlists.any((playlist) => playlist.id == 'saved_album_$albumId');
+
+  Future<bool> toggleSavedAlbum({
+    required int albumId,
+    required String title,
+    required Iterable<PlayerTrack> tracks,
+  }) async {
+    final id = 'saved_album_$albumId';
+    final index = _playlists.indexWhere((playlist) => playlist.id == id);
+    if (index >= 0) {
+      _playlists = [..._playlists]..removeAt(index);
+      notifyListeners();
+      await _persistPlaylists();
+      return false;
+    }
+    final savedTracks = tracks.toList(growable: false);
+    if (savedTracks.isEmpty) return false;
+    _playlists = [
+      ..._playlists,
+      MusicPlaylist(id: id, name: title, tracks: savedTracks),
+    ];
+    notifyListeners();
+    await _persistPlaylists();
+    return true;
+  }
+
   Future<bool> addTrackToPlaylist(String playlistId, PlayerTrack track) async {
     final index = _playlists.indexWhere((playlist) => playlist.id == playlistId);
     if (index < 0) return false;

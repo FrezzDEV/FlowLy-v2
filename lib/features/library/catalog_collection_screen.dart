@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/ui/flowly_skeleton.dart';
+import '../../core/data/deezer/deezer_service.dart';
 
 import '../../navigation/reveal_stagger.dart';
 import '../player/draggable_player.dart';
@@ -13,6 +14,7 @@ class CatalogCollectionScreen extends StatelessWidget {
     required this.tracks,
     this.imageUrl,
     this.trackCount,
+    this.albumId,
     this.backButtonKey,
   });
 
@@ -20,6 +22,7 @@ class CatalogCollectionScreen extends StatelessWidget {
   final List<PlayerTrack> tracks;
   final String? imageUrl;
   final int? trackCount;
+  final int? albumId;
   final GlobalKey? backButtonKey;
 
   @override
@@ -46,6 +49,63 @@ class CatalogCollectionScreen extends StatelessWidget {
           ),
           backgroundColor: const Color(0xFF08090B),
           surfaceTintColor: Colors.transparent,
+          actions: [
+            if (albumId != null)
+              IconButton(
+                tooltip: controller.isAlbumSaved(albumId!) ? 'Убрать из библиотеки' : 'Сохранить альбом',
+                onPressed: () async {
+                  final id = albumId!;
+                  if (controller.isAlbumSaved(id)) {
+                    await controller.toggleSavedAlbum(albumId: id, title: title, tracks: const []);
+                    return;
+                  }
+                  try {
+                    final first = tracks.isEmpty ? null : tracks.first;
+                    final album = DeezerAlbumData(
+                      id: id,
+                      title: title,
+                      coverUrl: imageUrl ?? first?.imageUrl ?? '',
+                      releaseDate: '',
+                      trackCount: trackCount ?? tracks.length,
+                      artistId: first?.deezerArtistId ?? 0,
+                      artist: first?.artist ?? '',
+                    );
+                    final sourceTracks = await DeezerService.instance.fetchAlbumTracks(album);
+                    final savedTracks = sourceTracks.map((item) => PlayerTrack(
+                      title: item.title,
+                      artist: item.artist,
+                      album: item.album,
+                      color: first?.color ?? const Color(0xFF343943),
+                      icon: Icons.music_note_rounded,
+                      duration: Duration(seconds: item.durationSeconds),
+                      imageUrl: item.albumCoverUrl.isEmpty ? null : item.albumCoverUrl,
+                      deezerId: item.id,
+                      previewUrl: item.previewUrl.isEmpty ? null : item.previewUrl,
+                      deezerLink: item.link,
+                      artistImageUrl: item.artistImageUrl.isEmpty ? null : item.artistImageUrl,
+                      deezerArtistId: item.artistId,
+                      deezerAlbumId: item.albumId,
+                      albumTrackCount: item.albumTrackCount,
+                    )).toList();
+                    final saved = await controller.toggleSavedAlbum(
+                      albumId: id, title: title, tracks: savedTracks,
+                    );
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(saved ? 'Альбом сохранён в библиотеке' : 'Не удалось сохранить альбом')),
+                      );
+                    }
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Не удалось сохранить альбом. Проверь подключение.')),
+                      );
+                    }
+                  }
+                },
+                icon: Icon(controller.isAlbumSaved(albumId!) ? Icons.bookmark_rounded : Icons.bookmark_border_rounded),
+              ),
+          ],
         ),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
