@@ -359,10 +359,12 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                   } else if (index > active || positions.isEmpty) {
                     reveal = 0;
                   } else {
-                    final linear = ((fill + edgeWidth - x) / edgeWidth)
+                    final wave =
+                        math.sin((x * 2.4 - fill * 7.0) * math.pi) * .045;
+                    final linear = ((fill + wave + edgeWidth - x) / edgeWidth)
                         .clamp(0.0, 1.0).toDouble();
-                    // Smoothstep removes the hard edge and gives the
-                    // white wave a soft, blur-like transition.
+                    // Keep the moving wave contour while softening each
+                    // character's transition from grey to white.
                     reveal = linear * linear * (3 - 2 * linear);
                   }
                   final color = Color.lerp(
