@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../core/theme/flowly_accent.dart';
 import '../../core/ui/flowly_skeleton.dart';
@@ -19,6 +20,21 @@ class PlaylistDetailScreen extends StatelessWidget {
 
   final String playlistId;
   final GlobalKey? backButtonKey;
+
+  Future<void> _sharePlaylist(
+    BuildContext context,
+    MusicPlaylist playlist,
+  ) async {
+    final tracks = playlist.tracks
+        .map((track) => '${track.title} — ${track.artist}')
+        .join('\n');
+    final text = tracks.isEmpty
+        ? 'Плейлист «${playlist.name}» в FlowLy'
+        : 'Плейлист «${playlist.name}» в FlowLy\n\n$tracks';
+    await SharePlus.instance.share(
+      ShareParams(title: playlist.name, text: text),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -92,7 +108,23 @@ class PlaylistDetailScreen extends StatelessWidget {
             backgroundColor: const Color(0xFF08090B),
             surfaceTintColor: Colors.transparent,
             actions: [
-              if (!playlist.isSystem)
+              if (!playlist.isSystem) ...[
+                IconButton(
+                  tooltip: 'Поделиться плейлистом',
+                  onPressed: () => _sharePlaylist(context, playlist),
+                  icon: const Icon(Icons.share_rounded),
+                ),
+                IconButton(
+                  tooltip: playlist.isBookmarked
+                      ? 'Убрать из закладок'
+                      : 'Сохранить в закладки',
+                  onPressed: () => controller.togglePlaylistBookmark(playlistId),
+                  icon: Icon(
+                    playlist.isBookmarked
+                        ? Icons.bookmark_rounded
+                        : Icons.bookmark_border_rounded,
+                  ),
+                ),
                 IconButton(
                   tooltip: 'Изменить плейлист',
                   onPressed: () async {
@@ -100,6 +132,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                   },
                   icon: const Icon(Icons.edit_rounded),
                 ),
+              ],
             ],
           ),
           body: SafeArea(
@@ -274,7 +307,10 @@ class PlaylistDetailScreen extends StatelessWidget {
                               ),
                             ),
                             if (!isDownloads)
-                              FilledButton.icon(
+                              IconButton(
+                                tooltip: allTracksDownloaded
+                                    ? 'Все треки уже загружены'
+                                    : 'Скачать плейлист',
                                 onPressed: playlist.tracks.isEmpty || allTracksDownloaded
                                     ? null
                                     : () async {
@@ -284,19 +320,10 @@ class PlaylistDetailScreen extends StatelessWidget {
                                           SnackBar(content: Text('Не удалось скачать: ${failures.length} трек(ов).')),
                                         );
                                       },
-                              icon: const Icon(Icons.download_rounded, size: 18),
-                              label: const Text('Скачать все'),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: FlowLyAccent.color,
-                                foregroundColor:
-                                    FlowLyAccent.color.computeLuminance() > .55
-                                        ? const Color(0xFF11130D)
-                                        : Colors.white,
-                                disabledBackgroundColor:
-                                    const Color(0xFF282A2F),
-                                disabledForegroundColor: Colors.white38,
+                                icon: const Icon(Icons.download_rounded, size: 23),
+                                color: FlowLyAccent.color,
+                                disabledColor: Colors.white30,
                               ),
-                            ),
                           ],
                         ),
                         if (!isDownloads && playlist.tracks.isNotEmpty)
@@ -349,176 +376,135 @@ class PlaylistDetailScreen extends StatelessWidget {
                 else
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
-                    sliver: SliverList(
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) {
-                          final track = playlist.tracks[index];
-                          final isCurrent =
-                              track.title == controller.currentTrack.title &&
-                              track.artist == controller.currentTrack.artist;
-                          final itemId =
-                              '$playlistId:${track.title}:${track.artist}';
-                          final row = Dismissible(
-                            key: ValueKey('dismiss:$itemId'),
-                            direction: DismissDirection.endToStart,
-                            background: Container(
-                              alignment: Alignment.centerRight,
-                              padding: const EdgeInsets.only(right: 22),
-                              color: Colors.red.withValues(alpha: .18),
-                              child: const Icon(
-                                Icons.delete_outline_rounded,
-                                color: Colors.redAccent,
-                              ),
+                    sliver: SliverReorderableList(
+                      itemCount: playlist.tracks.length,
+                      onReorder: (oldIndex, newIndex) {
+                        controller.reorderPlaylistTracks(
+                          playlistId,
+                          oldIndex,
+                          newIndex,
+                        );
+                      },
+                      itemBuilder: (context, index) {
+                        final track = playlist.tracks[index];
+                        final isCurrent =
+                            track.title == controller.currentTrack.title &&
+                            track.artist == controller.currentTrack.artist;
+                        final itemId =
+                            '$playlistId:${track.deezerId ?? track.title}:${track.artist}';
+                        return Dismissible(
+                          key: ValueKey('dismiss:$itemId'),
+                          direction: DismissDirection.endToStart,
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 22),
+                            color: Colors.red.withValues(alpha: .18),
+                            child: const Icon(
+                              Icons.delete_outline_rounded,
+                              color: Colors.redAccent,
                             ),
-                            onDismissed: (_) =>
-                                controller.removeTrackFromPlaylist(
-                              playlistId,
-                              track,
+                          ),
+                          onDismissed: (_) => controller.removeTrackFromPlaylist(
+                            playlistId,
+                            track,
+                          ),
+                          child: ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
                             ),
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
-                              ),
-                              leading: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  SizedBox(
-                                    width: 16,
-                                    child: Text('${index + 1}', textAlign: TextAlign.center,
-                                      style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                            leading: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SizedBox(
+                                  width: 16,
+                                  child: Text(
+                                    '${index + 1}',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white54,
+                                      fontSize: 12,
+                                    ),
                                   ),
-                                  const SizedBox(width: 4),
-                                  ClipRRect(
-                                    borderRadius: BorderRadius.circular(11),
-                                    child: track.localArtworkPath != null
-                                        ? Image.file(File(track.localArtworkPath!), width: 36, height: 36, fit: BoxFit.cover,
-                                            errorBuilder: (_, __, ___) => _playlistTrackNetworkArtwork(track))
-                                        : _playlistTrackNetworkArtwork(track),
-                                  ),
-                                ],
-                              ),
-                              title: Text(
-                                track.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontWeight: isCurrent
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: isCurrent
-                                      ? FlowLyAccent.color
-                                      : Colors.white,
                                 ),
-                              ),
-                              subtitle: Text(
-                                track.artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(color: Colors.white60),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Padding(
-                                    padding: EdgeInsets.only(right: 4),
-                                    child: Icon(Icons.drag_handle_rounded, color: Colors.white38),
-                                  ),
-                                  IconButton(
-                                    tooltip: isCurrent && controller.isPlaying
-                                        ? 'Пауза'
-                                        : 'Воспроизвести',
-                                    icon: Icon(
-                                      isCurrent && controller.isPlaying
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                      color: isCurrent
-                                          ? FlowLyAccent.color
-                                          : Colors.white70,
-                                    ),
-                                    onPressed: () {
-                                      if (isCurrent) {
-                                        controller.togglePlay();
-                                      } else {
-                                        controller.playTrack(track);
-                                      }
-                                    },
-                                  ),
-                                ],
-                              ),
-                              onTap: () {
-                                controller.playTrack(track);
-                                draggablePlayerKey.currentState?.open();
-                              },
+                                const SizedBox(width: 4),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(3),
+                                  child: track.localArtworkPath != null
+                                      ? Image.file(
+                                          File(track.localArtworkPath!),
+                                          width: 36,
+                                          height: 36,
+                                          fit: BoxFit.cover,
+                                          errorBuilder: (_, __, ___) =>
+                                              _playlistTrackNetworkArtwork(track),
+                                        )
+                                      : _playlistTrackNetworkArtwork(track),
+                                ),
+                              ],
                             ),
-                          );
-
-                          return DragTarget<int>(
-                            key: ValueKey('target:$itemId'),
-                            onWillAcceptWithDetails: (details) =>
-                                details.data != index,
-                            onAcceptWithDetails: (details) {
-                              controller.movePlaylistTrack(
-                                playlistId,
-                                details.data,
-                                index,
-                              );
-                            },
-                            builder: (context, candidates, rejected) =>
-                                LongPressDraggable<int>(
-                              data: index,
-                              dragAnchorStrategy: pointerDragAnchorStrategy,
-                              feedback: Material(
-                                color: const Color(0xFF17181D),
-                                borderRadius: BorderRadius.circular(12),
-                                elevation: 0,
-                                child: SizedBox(
-                                  width: MediaQuery.sizeOf(context).width - 24,
-                                  child: ListTile(
-                                    contentPadding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    leading: Row(mainAxisSize: MainAxisSize.min, children: [
-                                      SizedBox(width: 16, child: Text('${index + 1}', style: const TextStyle(color: Colors.white54))),
-                                      const SizedBox(width: 4),
-                                      track.localArtworkPath != null
-                                          ? Image.file(File(track.localArtworkPath!), width: 36, height: 36, fit: BoxFit.cover)
-                                          : const FlowLyArtworkSkeleton(size: 36, radius: 8),
-                                    ]),
-                                    title: Text(
-                                      track.title,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      track.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white60,
-                                      ),
-                                    ),
-                                    trailing: Icon(
+                            title: Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontWeight: isCurrent
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: isCurrent
+                                    ? FlowLyAccent.color
+                                    : Colors.white,
+                              ),
+                            ),
+                            subtitle: Text(
+                              track.artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white60),
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                ReorderableDelayedDragStartListener(
+                                  index: index,
+                                  child: const SizedBox(
+                                    width: 36,
+                                    height: 44,
+                                    child: Icon(
                                       Icons.drag_handle_rounded,
-                                      color: FlowLyAccent.color,
+                                      color: Colors.white54,
                                     ),
                                   ),
                                 ),
-                              ),
-                              childWhenDragging: Opacity(
-                                opacity: .18,
-                                child: row,
-                              ),
-                              child: row,
+                                IconButton(
+                                  tooltip: isCurrent && controller.isPlaying
+                                      ? 'Пауза'
+                                      : 'Воспроизвести',
+                                  icon: Icon(
+                                    isCurrent && controller.isPlaying
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    color: isCurrent
+                                        ? FlowLyAccent.color
+                                        : Colors.white70,
+                                  ),
+                                  onPressed: () {
+                                    if (isCurrent) {
+                                      controller.togglePlay();
+                                    } else {
+                                      controller.playTrack(track);
+                                    }
+                                  },
+                                ),
+                              ],
                             ),
-                          );
-                        },
-                        childCount: playlist.tracks.length,
-                      ),
+                            onTap: () {
+                              controller.playTrack(track);
+                              draggablePlayerKey.currentState?.open();
+                            },
+                          ),
+                        );
+                      },
                     ),
                   ),
               ],
