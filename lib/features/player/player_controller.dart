@@ -796,6 +796,31 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> _loadCatalog() async {
+    // When the backend is configured, it is the catalog authority. Its chart
+    // endpoint can fall back to standalone YouTube Music and persists every
+    // returned track, so /stream can resolve it without a Deezer lookup.
+    if (FlowLyApiService.instance.isConfigured) {
+      try {
+        final rows = await FlowLyApiService.instance.fetchPopularTracks(limit: 40);
+        final mapped = rows.map((item) => _fromApiTrack(item))
+            .whereType<PlayerTrack>().toList(growable: false);
+        if (mapped.isEmpty) return;
+        catalog = mapped;
+        if (_playQueue.isEmpty ||
+            (_playQueue.length == 1 && _sameTrack(_playQueue.first, _currentTrack))) {
+          _playQueue = _currentTrack.title.isEmpty
+              ? List<PlayerTrack>.from(catalog)
+              : [_currentTrack, ...catalog.where((item) => !_sameTrack(item, _currentTrack))];
+        }
+        _refreshRecommendations();
+        notifyListeners();
+      } catch (_) {
+        // Do not bypass the configured backend with uncached Deezer IDs.
+      }
+      return;
+    }
+
+    // Direct Deezer access is retained only for installations without FlowLy API.
     try {
       final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
       if (remoteTracks.isEmpty) return;
@@ -1196,7 +1221,10 @@ class PlayerController extends ChangeNotifier {
           // Deezer radio remains the fallback if the API is sleeping.
         }
       }
-      if (mapped.isEmpty) {
+      if (mapped.isEmpty && !FlowLyApiService.instance.isConfigured) {
+        // Direct Deezer radio is only a legacy fallback when no backend is
+        // configured. With FlowLy API enabled it can return uncached IDs that
+        // the backend cannot resolve while Deezer blocks its server IP.
         final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
         mapped = related.asMap().entries.map((entry) {
           final affinity = related.isEmpty
