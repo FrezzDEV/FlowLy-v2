@@ -102,8 +102,6 @@ class MusicPlaylist {
       );
 }
 
-/// In-app recommendation ranking. It requires no API key, remote ranking
-/// service, or server-side user profile. External catalogs only expand candidates.
 /// Builds a stable playback queue while preserving the unplayed tail when
 /// the user advances to a track that is already in the queue.
 class PlaybackQueueBuilder {
@@ -135,6 +133,8 @@ class PlaybackQueueBuilder {
   }
 }
 
+/// In-app recommendation ranking. It requires no API key, remote ranking
+/// service, or server-side user profile. External catalogs only expand candidates.
 class MusicRecommendationEngine {
   static const Set<String> _ignoredTokens = {
     'feat', 'ft', 'official', 'audio', 'video', 'lyrics', 'remix', 'artist',
