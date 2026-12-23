@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/data/api/flowly_api_service.dart';
+import '../../core/data/deezer/deezer_service.dart';
 import '../auth/auth_screen.dart';
+import '../player/player_controller.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -34,6 +37,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   };
 
   final _api = FlowLyApiService.instance;
+  final _player = PlayerController.instance;
   final Set<String> _excludedTags = {};
   final List<String> _preferredArtists = [];
   bool _loading = true;
@@ -47,31 +51,55 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _loadPreferences() async {
+    _preferredArtists
+      ..clear()
+      ..addAll(_player.favoriteArtists);
     if (!_api.isConfigured) {
-      if (mounted) setState(() { _loading = false; _loadError = 'Сервер рекомендаций не настроен'; });
+      if (mounted) setState(() {
+        _loading = false;
+        _loadError = 'Список любимых исполнителей сохранён на устройстве; синхронизация сервера недоступна';
+      });
       return;
     }
     try {
       final data = await _api.fetchDiscoveryPreferences();
       if (!mounted) return;
+      final remoteArtists = (data['preferred_artists'] as List? ?? const [])
+          .whereType<String>()
+          .toList(growable: false);
+      final artists = remoteArtists.isEmpty && _player.favoriteArtists.isNotEmpty
+          ? _player.favoriteArtists
+          : remoteArtists;
       setState(() {
         _preferredArtists
           ..clear()
-          ..addAll((data['preferred_artists'] as List? ?? const []).whereType<String>());
+          ..addAll(artists);
         _excludedTags
           ..clear()
           ..addAll((data['excluded_tags'] as List? ?? const []).whereType<String>());
         _loading = false;
         _loadError = null;
       });
+      unawaited(_player.setFavoriteArtists(artists));
     } catch (_) {
-      if (mounted) setState(() { _loading = false; _loadError = 'Не удалось загрузить настройки рекомендаций'; });
+      if (mounted) setState(() {
+        _loading = false;
+        _preferredArtists
+          ..clear()
+          ..addAll(_player.favoriteArtists);
+        _loadError = 'Не удалось синхронизировать настройки рекомендаций; локальный список сохранён';
+      });
     }
   }
 
   Future<void> _savePreferences() async {
-    if (!_api.isConfigured || _saving) return;
+    if (_saving) return;
     setState(() => _saving = true);
+    await _player.setFavoriteArtists(_preferredArtists);
+    if (!_api.isConfigured) {
+      if (mounted) setState(() => _saving = false);
+      return;
+    }
     try {
       await _api.saveDiscoveryPreferences(
         preferredArtists: List<String>.from(_preferredArtists),
@@ -82,7 +110,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       if (mounted) {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось сохранить настройки на сервере')),
+          const SnackBar(content: Text('Любимые исполнители сохранены на устройстве, но не удалось синхронизировать сервер')),
         );
       }
     }
@@ -213,6 +241,7 @@ class _ArtistPickerState extends State<_ArtistPicker> {
   Timer? _debounce;
   List<Map<String, dynamic>> _results = [];
   bool _loading = false;
+  int _request = 0;
 
   @override
   void dispose() {
@@ -224,17 +253,30 @@ class _ArtistPickerState extends State<_ArtistPicker> {
   void _search(String value) {
     _debounce?.cancel();
     final query = value.trim();
+    final request = ++_request;
     if (query.isEmpty) {
       setState(() { _results = []; _loading = false; });
       return;
     }
     _debounce = Timer(const Duration(milliseconds: 300), () async {
       setState(() => _loading = true);
-      try {
-        final result = await _api.searchArtists(query);
-        if (mounted) setState(() { _results = result; _loading = false; });
-      } catch (_) {
-        if (mounted) setState(() => _loading = false);
+      var result = <Map<String, dynamic>>[];
+      if (_api.isConfigured) {
+        try {
+          result = await _api.searchArtists(query);
+        } catch (_) {
+          // Deezer search is available as a direct fallback.
+        }
+      }
+      if (result.isEmpty) {
+        try {
+          result = await DeezerService.instance.searchArtists(query);
+        } catch (_) {
+          // Keep the picker usable and show an empty state if both fail.
+        }
+      }
+      if (mounted && request == _request) {
+        setState(() { _results = result; _loading = false; });
       }
     });
   }
@@ -265,9 +307,37 @@ class _ArtistPickerState extends State<_ArtistPicker> {
                     final item = _results[index];
                     final name = (item['name'] ?? '').toString();
                     final chosen = _selected.contains(name);
+                    final picture = (item['picture_medium'] ??
+                            item['picture_big'] ??
+                            item['picture'] ??
+                            '').toString();
                     return ListTile(
                       title: Text(name),
-                      leading: const CircleAvatar(backgroundColor: Color(0xFF292C32), child: Icon(Icons.person, color: Colors.white70)),
+                      leading: ClipOval(
+                        child: picture.isEmpty
+                            ? const SizedBox(
+                                width: 42,
+                                height: 42,
+                                child: ColoredBox(
+                                  color: Color(0xFF292C32),
+                                  child: Icon(Icons.person, color: Colors.white70),
+                                ),
+                              )
+                            : CachedNetworkImage(
+                                imageUrl: picture,
+                                width: 42,
+                                height: 42,
+                                fit: BoxFit.cover,
+                                errorWidget: (_, __, ___) => const SizedBox(
+                                  width: 42,
+                                  height: 42,
+                                  child: ColoredBox(
+                                    color: Color(0xFF292C32),
+                                    child: Icon(Icons.person, color: Colors.white70),
+                                  ),
+                                ),
+                              ),
+                      ),
                       trailing: Icon(chosen ? Icons.check_circle : Icons.add_circle_outline, color: Colors.white),
                       onTap: () => setState(() {
                         if (chosen) { _selected.remove(name); } else if (name.isNotEmpty && _selected.length < 50) { _selected.add(name); }
