@@ -232,6 +232,8 @@ class PlayerController extends ChangeNotifier {
   static const String _playlistStorageKey = 'flowly.playlists.v1';
   static const String _recentSearchesKey = 'flowly.search.history.v1';
   static const String _recentSearchTracksKey = 'flowly.search.tracks.v1';
+  static const String _recentSearchArtistsKey = 'flowly.search.artists.v1';
+  static const String _favoriteArtistsKey = 'flowly.favorite.artists.v1';
   static const String _recentlyPlayedKey = 'flowly.recently.played.v1';
   static const String _playCountsKey = 'flowly.play.counts.v1';
   static const String _recommendationCandidatesKey =
@@ -263,6 +265,8 @@ class PlayerController extends ChangeNotifier {
   final Map<String, http.Client> _activeDownloads = <String, http.Client>{};
   final List<String> _recentSearchQueries = <String>[];
   final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
+  final List<Map<String, dynamic>> _recentSearchedArtists = <Map<String, dynamic>>[];
+  final List<String> _favoriteArtists = <String>[];
   final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
   final Map<String, int> _playCounts = <String, int>{};
   List<PlayerTrack> _globalPopularTracks = <PlayerTrack>[];
@@ -443,6 +447,74 @@ class PlayerController extends ChangeNotifier {
       List<String>.unmodifiable(_recentSearchQueries);
   List<PlayerTrack> get recentSearchTracks =>
       List<PlayerTrack>.unmodifiable(_recentSearchTracks);
+  List<Map<String, dynamic>> get recentSearchedArtists =>
+      List<Map<String, dynamic>>.unmodifiable(_recentSearchedArtists);
+  List<String> get favoriteArtists => List<String>.unmodifiable(_favoriteArtists);
+
+  bool isArtistFavorite(String name) => _favoriteArtists.any(
+        (item) => item.toLowerCase() == name.trim().toLowerCase(),
+      );
+
+  Future<void> setFavoriteArtists(Iterable<String> artists) async {
+    final seen = <String>{};
+    final updated = <String>[];
+    for (final raw in artists) {
+      final name = raw.trim();
+      if (name.isNotEmpty && seen.add(name.toLowerCase()) && updated.length < 50) {
+        updated.add(name);
+      }
+    }
+    _favoriteArtists
+      ..clear()
+      ..addAll(updated);
+    notifyListeners();
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setStringList(_favoriteArtistsKey, _favoriteArtists);
+    } catch (_) {
+      // Keep the selection for the current session if storage is unavailable.
+    }
+  }
+
+  Future<void> recordSearchedArtist(Map<String, dynamic> artist) async {
+    final name = (artist['name'] ?? '').toString().trim();
+    if (name.isEmpty) return;
+    final rawId = artist['id'];
+    final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId');
+    final picture = (artist['picture_xl'] ??
+            artist['picture_big'] ??
+            artist['picture_medium'] ??
+            artist['picture'] ??
+            '').toString();
+    final entry = <String, dynamic>{
+      if (id != null) 'id': id,
+      'name': name,
+      'picture': picture,
+    };
+    _recentSearchedArtists.removeWhere((item) {
+      final itemId = item['id'];
+      if (id != null && itemId is num) return itemId.toInt() == id;
+      return (item['name'] ?? '').toString().toLowerCase() == name.toLowerCase();
+    });
+    _recentSearchedArtists.insert(0, entry);
+    if (_recentSearchedArtists.length > 20) _recentSearchedArtists.removeLast();
+    searchHistoryRevision.value++;
+    notifyListeners();
+    await _persistHistory();
+  }
+
+  Future<void> removeSearchedArtist(Map<String, dynamic> artist) async {
+    final id = artist['id'];
+    final name = (artist['name'] ?? '').toString().toLowerCase();
+    _recentSearchedArtists.removeWhere((item) {
+      final itemId = item['id'];
+      if (id is num && itemId is num) return itemId.toInt() == id.toInt();
+      return (item['name'] ?? '').toString().toLowerCase() == name;
+    });
+    searchHistoryRevision.value++;
+    notifyListeners();
+    await _persistHistory();
+  }
   List<PlayerTrack> get recentlyPlayed =>
       List<PlayerTrack>.unmodifiable(_recentlyPlayed);
 
@@ -561,10 +633,34 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  List<Map<String, dynamic>> _readStoredArtists(String? encoded) {
+    if (encoded == null || encoded.isEmpty) return <Map<String, dynamic>>[];
+    try {
+      final decoded = jsonDecode(encoded);
+      if (decoded is! List) return <Map<String, dynamic>>[];
+      return decoded.whereType<Map>().map((item) {
+        final name = (item['name'] ?? '').toString().trim();
+        final id = item['id'];
+        return <String, dynamic>{
+          if (id is num) 'id': id.toInt(),
+          'name': name,
+          'picture': (item['picture'] ?? '').toString(),
+        };
+      }).where((item) => (item['name'] as String).isNotEmpty).toList();
+    } catch (_) {
+      return <Map<String, dynamic>>[];
+    }
+  }
+
   Future<void> _persistHistory() async {
     try {
       final preferences = await SharedPreferences.getInstance();
       await preferences.setStringList(_recentSearchesKey, _recentSearchQueries);
+      await preferences.setString(
+        _recentSearchArtistsKey,
+        jsonEncode(_recentSearchedArtists),
+      );
+      await preferences.setStringList(_favoriteArtistsKey, _favoriteArtists);
       await preferences.setString(
         _recentSearchTracksKey,
         jsonEncode(_recentSearchTracks.map(_trackToJson).toList()),
@@ -766,6 +862,12 @@ class PlayerController extends ChangeNotifier {
       _recentSearchTracks
         ..clear()
         ..addAll(_readStoredTracks(preferences.getString(_recentSearchTracksKey)));
+      _recentSearchedArtists
+        ..clear()
+        ..addAll(_readStoredArtists(preferences.getString(_recentSearchArtistsKey)));
+      _favoriteArtists
+        ..clear()
+        ..addAll(preferences.getStringList(_favoriteArtistsKey) ?? const <String>[]);
       _recentlyPlayed
         ..clear()
         ..addAll(_readStoredTracks(preferences.getString(_recentlyPlayedKey)));
@@ -1284,7 +1386,9 @@ class PlayerController extends ChangeNotifier {
     _isFullTrackSource = false;
     _playbackError = null;
     notifyListeners();
-    await _recordRecentlyPlayed(track);
+    // Lyrics and history persistence are both background work. Neither may
+    // hold the audio pipeline before the first audio source starts resolving.
+    unawaited(_recordRecentlyPlayed(track));
     if (request != _audioRequest) return;
     // Queue discovery must not wait for potentially slow stream resolution.
     // When the user selects an item already in the queue, preserve its remaining
