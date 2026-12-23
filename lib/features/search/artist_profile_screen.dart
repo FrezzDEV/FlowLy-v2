@@ -48,8 +48,22 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
   void initState() {
     super.initState();
     _artist = Map<String, dynamic>.from(widget.artist);
+    PlayerController.instance.addListener(_syncFavoriteState);
     _following = PlayerController.instance.isArtistFavorite(_name);
     _loadProfile();
+  }
+
+  void _syncFavoriteState() {
+    final favorite = PlayerController.instance.isArtistFavorite(_name);
+    if (mounted && favorite != _following) {
+      setState(() => _following = favorite);
+    }
+  }
+
+  @override
+  void dispose() {
+    PlayerController.instance.removeListener(_syncFavoriteState);
+    super.dispose();
   }
 
   Future<void> _loadProfile() async {
