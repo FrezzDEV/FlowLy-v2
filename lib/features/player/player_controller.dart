@@ -982,7 +982,7 @@ class PlayerController extends ChangeNotifier {
     final merged = <String, PlayerTrack>{};
     for (final track in [...catalog, ...incoming]) {
       final key = '${track.title.trim().toLowerCase()}|${track.artist.trim().toLowerCase()}';
-      if (key != '|') merged[key] = track;
+      if (key != '|') merged.putIfAbsent(key, () => track);
     }
     catalog = merged.values.toList(growable: false);
   }
