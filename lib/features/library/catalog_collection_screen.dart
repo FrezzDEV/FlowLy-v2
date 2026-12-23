@@ -98,7 +98,7 @@ class CatalogCollectionScreen extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(25),
                 child: SizedBox(
-                  width: min(MediaQuery.sizeOf(context).width - 64, 390),
+                  width: min(MediaQuery.sizeOf(context).width - 64, 390.0),
                   height: min(MediaQuery.sizeOf(context).width - 64, 390),
                   child: imageUrl != null && imageUrl!.isNotEmpty
                       ? Image.network(imageUrl!, fit: BoxFit.cover,
