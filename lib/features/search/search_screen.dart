@@ -209,7 +209,11 @@ class SearchScreenState extends State<SearchScreen> {
   }
 
   void _closeArtistProfile() {
-    showHistory();
+    setState(() {
+      _openedArtist = null;
+      _searchMode = _SearchMode.artists;
+    });
+    if (_controller.text.trim().isNotEmpty) _search(_controller.text);
   }
 
   /// Returns the Search tab to its saved listening/search history.
