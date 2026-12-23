@@ -559,14 +559,16 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> recordSelectedSearchTrack(PlayerTrack track) async {
-    _recentSearchTracks.removeWhere((item) =>
-        item.deezerId != null && item.deezerId == track.deezerId);
-    _recentSearchTracks.removeWhere((item) =>
-        item.deezerId == null &&
-        item.title == track.title &&
-        item.artist == track.artist);
+    _recentSearchTracks.removeWhere((item) => _sameTrack(item, track));
     _recentSearchTracks.insert(0, track);
     if (_recentSearchTracks.length > 20) _recentSearchTracks.removeLast();
+    searchHistoryRevision.value++;
+    notifyListeners();
+    await _persistHistory();
+  }
+
+  Future<void> removeSelectedSearchTrack(PlayerTrack track) async {
+    _recentSearchTracks.removeWhere((item) => _sameTrack(item, track));
     searchHistoryRevision.value++;
     notifyListeners();
     await _persistHistory();
