@@ -1366,11 +1366,14 @@ class PlayerController extends ChangeNotifier {
             .timeout(const Duration(seconds: 8));
         if (!_sameTrack(_currentTrack, track)) return;
 
-        final similarArtistId = similarArtists
-            .map((artist) => artist['id'])
-            .whereType<num>()
-            .map((value) => value.toInt())
-            .firstOrNull;
+        int? similarArtistId;
+        for (final artist in similarArtists) {
+          final value = artist['id'];
+          if (value is num) {
+            similarArtistId = value.toInt();
+            break;
+          }
+        }
         if (similarArtistId != null) {
           final topTracks = await DeezerService.instance
               .fetchArtistTracks(similarArtistId, limit: 30)
