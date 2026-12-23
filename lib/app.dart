@@ -7,6 +7,7 @@ import 'features/search/search_screen.dart';
 import 'features/library/library_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/player/draggable_player.dart';
+import 'features/player/player_controller.dart';
 
 class FlowLyApp extends StatelessWidget {
   const FlowLyApp({super.key});
@@ -172,6 +173,14 @@ class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
+  void _openCurrentArtist() {
+    final track = PlayerController.instance.currentTrack;
+    _selectTab(1);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _searchScreenKey.currentState?.openArtistFromPlayer(track);
+    });
+  }
+
   void _selectTab(int index) {
     if (index == _selected && index == 1) {
       _searchScreenKey.currentState?.showHistory();
@@ -267,7 +276,10 @@ class _AppShellState extends State<AppShell> {
             ),
           ),
         ),
-        DraggableView(key: draggablePlayerKey),
+        DraggableView(
+          key: draggablePlayerKey,
+          onOpenArtist: _openCurrentArtist,
+        ),
       ],
       ),
     );
