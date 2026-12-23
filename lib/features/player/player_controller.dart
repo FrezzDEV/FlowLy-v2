@@ -141,11 +141,16 @@ class MusicRecommendationEngine {
     required Iterable<PlayerTrack> history,
     required Iterable<PlayerTrack> favorites,
     required Iterable<PlayerTrack> candidates,
+    Iterable<String> favoriteArtistNames = const <String>[],
     int limit = 24,
   }) {
     if (limit <= 0) return const <PlayerTrack>[];
     final historyList = history.toList(growable: false);
     final favoriteList = favorites.toList(growable: false);
+    final preferredArtists = favoriteArtistNames
+        .map(_normalize)
+        .where((name) => name.isNotEmpty)
+        .toSet();
     final heard = <String>{
       ...historyList.map(_identity),
       ...favoriteList.map(_identity),
@@ -160,7 +165,9 @@ class MusicRecommendationEngine {
 
     // No listening signal means there is no defensible personal recommendation.
     // Do not disguise a generic global chart as a personalized feed.
-    if (seeds.isEmpty) return const <PlayerTrack>[];
+    if (seeds.isEmpty && preferredArtists.isEmpty) {
+      return const <PlayerTrack>[];
+    }
 
     final scored = <({PlayerTrack track, double score})>[];
     final seen = <String>{};
@@ -168,6 +175,14 @@ class MusicRecommendationEngine {
       final identity = _identity(candidate);
       if (!seen.add(identity) || heard.contains(identity)) continue;
       var score = candidate.recommendationAffinity * 3.2;
+      final candidateArtist = _normalize(candidate.artist);
+      for (final preferred in preferredArtists) {
+        if (candidateArtist == preferred) {
+          score += 7.0;
+        } else {
+          score += _overlap(candidate.artist, preferred) * 2.8;
+        }
+      }
       for (final seed in seeds) {
         final source = seed.track;
         final weight = seed.weight;
@@ -1007,7 +1022,7 @@ class PlayerController extends ChangeNotifier {
     }
     final favorites = playlistById(favoritesPlaylistId)?.tracks ??
         const <PlayerTrack>[];
-    if (_recentlyPlayed.isEmpty && favorites.isEmpty) {
+    if (_recentlyPlayed.isEmpty && favorites.isEmpty && _favoriteArtists.isEmpty) {
       // Cold start: show the available chart/discovery candidates until the
       // user has supplied enough listening signals for personalization.
       _recommendations = List<PlayerTrack>.unmodifiable(
@@ -1018,6 +1033,7 @@ class PlayerController extends ChangeNotifier {
     _recommendations = MusicRecommendationEngine.recommend(
       history: _recentlyPlayed,
       favorites: favorites,
+      favoriteArtistNames: _favoriteArtists,
       candidates: candidates.values,
       limit: 24,
     );
