@@ -17,9 +17,11 @@ class DraggableView extends StatefulWidget {
   const DraggableView({
     super.key,
     this.onOpenStateChanged,
+    this.onOpenArtist,
   });
 
   final ValueChanged<bool>? onOpenStateChanged;
+  final VoidCallback? onOpenArtist;
 
   @override
   State<DraggableView> createState() => DraggableViewState();
@@ -388,6 +390,7 @@ class DraggableViewState extends State<DraggableView>
                                 child: BigPlayerContent(
                                   player: _player, active: t > .5,
                                   onOpenLyrics: openLyrics,
+                                  onOpenArtist: () => widget.onOpenArtist?.call(),
                                 ),
                               ),
                             ),
