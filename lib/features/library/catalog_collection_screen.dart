@@ -30,9 +30,13 @@ class CatalogCollectionScreen extends StatelessWidget {
     final controller = PlayerController.instance;
     final artist = tracks.isEmpty ? '' : tracks.first.artist;
     final totalDuration = tracks.fold<int>(0, (sum, track) => sum + track.duration.inSeconds);
+    final screenSize = MediaQuery.sizeOf(context);
+    final coverHeightLimit = screenSize.height < 700
+        ? screenSize.height * .24
+        : screenSize.height * .42;
     final coverSize = min(
-      min(MediaQuery.sizeOf(context).width - 64, 390.0),
-      MediaQuery.sizeOf(context).height * .38,
+      min(screenSize.width - 64, 390.0),
+      coverHeightLimit,
     );
     String formatDuration(int seconds) =>
         (seconds ~/ 60).toString() + ':' + (seconds % 60).toString().padLeft(2, '0');
