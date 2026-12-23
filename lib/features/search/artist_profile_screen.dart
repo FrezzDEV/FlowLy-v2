@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../player/player_controller.dart';
 
@@ -47,6 +48,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
   void initState() {
     super.initState();
     _artist = Map<String, dynamic>.from(widget.artist);
+    _following = PlayerController.instance.isArtistFavorite(_name);
     _loadProfile();
   }
 
@@ -98,6 +100,37 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     if (count >= 1000000) return '${(count / 1000000).toStringAsFixed(1).replaceAll('.0', '')} млн слушателей';
     if (count >= 1000) return '${(count / 1000).toStringAsFixed(1).replaceAll('.0', '')} тыс. слушателей';
     return '$count слушателей';
+  }
+
+  Future<void> _toggleFollowing() async {
+    final next = !_following;
+    final favorites = List<String>.from(PlayerController.instance.favoriteArtists);
+    favorites.removeWhere((item) => item.toLowerCase() == _name.toLowerCase());
+    if (next && _name.trim().isNotEmpty) favorites.insert(0, _name.trim());
+
+    setState(() => _following = next);
+    await PlayerController.instance.setFavoriteArtists(favorites);
+
+    final api = FlowLyApiService.instance;
+    if (!api.isConfigured) return;
+    try {
+      final preferences = await api.fetchDiscoveryPreferences();
+      final excluded = (preferences['excluded_tags'] as List? ?? const [])
+          .whereType<String>()
+          .toList(growable: false);
+      await api.saveDiscoveryPreferences(
+        preferredArtists: favorites,
+        excludedTags: excluded,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Исполнитель сохранён на устройстве, но не удалось синхронизировать рекомендации.'),
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _shareArtist() async {
@@ -298,7 +331,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
               const SizedBox(height: 16),
               Row(children: [
                 Expanded(child: SizedBox(height: 46, child: FilledButton(
-                  onPressed: () => setState(() => _following = !_following),
+                  onPressed: _toggleFollowing,
                   style: FilledButton.styleFrom(
                     backgroundColor: _following ? const Color(0xFF30343B) : Colors.white,
                     foregroundColor: _following ? Colors.white : Colors.black,
