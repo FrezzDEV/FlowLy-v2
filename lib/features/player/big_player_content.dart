@@ -33,11 +33,13 @@ class BigPlayerContent extends StatefulWidget {
     required this.player,
     required this.active,
     required this.onOpenLyrics,
+    required this.onOpenArtist,
   });
 
   final PlayerController player;
   final bool active;
   final VoidCallback onOpenLyrics;
+  final VoidCallback onOpenArtist;
 
   @override
   State<BigPlayerContent> createState() => _BigPlayerContentState();
@@ -676,16 +678,21 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          VerticalTrackLabel(
-                            text: _track.artist,
-                            trackKey: _track.id,
-                            height: 24,
-                            duration: _reduceMotion
-                                ? Duration.zero
-                                : const Duration(milliseconds: 210),
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 16,
+                          GestureDetector(
+                            key: const ValueKey('big-player-artist'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: widget.onOpenArtist,
+                            child: VerticalTrackLabel(
+                              text: _track.artist,
+                              trackKey: _track.id,
+                              height: 24,
+                              duration: _reduceMotion
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 210),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 16,
+                              ),
                             ),
                           ),
                           if (_player.playbackError != null)
