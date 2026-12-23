@@ -272,7 +272,7 @@ class PlayerController extends ChangeNotifier {
   final List<PlayerTrack> _previousTracks = <PlayerTrack>[];
   bool _handlingCompletion = false;
   PlaybackRepeatMode _repeatMode = PlaybackRepeatMode.off;
-  int _radioRequest = 0;
+  final Map<int, Future<void>> _radioLoads = <int, Future<void>>{};
   bool _refreshingStream = false;
   DateTime? _streamResolvedAt;
   final Map<String, ({String path, DateTime cachedAt})> _prefetchedAudioFiles =
@@ -688,22 +688,22 @@ class PlayerController extends ChangeNotifier {
   void _recordGlobalPlay(PlayerTrack track) {
     final deezerId = track.deezerId;
     if (deezerId == null || !FlowLyApiService.instance.isConfigured) return;
-    unawaited(() async {
-      try {
-        await FlowLyApiService.instance.recordPlay(
-          deezerId,
-          source: track.localAudioPath != null
-              ? 'local_file'
-              : _isFullTrackSource
-                  ? 'newpipe'
-                  : 'deezer_preview',
-        );
-        await _loadGlobalPopularTracks();
-        await _loadRemoteRecommendations();
-      } catch (_) {
-        // Local playback must never depend on analytics availability.
-      }
-    }());
+
+    final source = track.localAudioPath != null
+        ? 'local_file'
+        : _isFullTrackSource
+            ? 'newpipe'
+            : 'deezer_preview';
+
+    // Analytics and discovery are independent. A slow event upload must not
+    // delay the recommendation refresh or anything in the playback pipeline.
+    unawaited(
+      FlowLyApiService.instance
+          .recordPlay(deezerId, source: source)
+          .catchError((Object _) {}),
+    );
+    unawaited(_loadGlobalPopularTracks());
+    unawaited(_loadRemoteRecommendations());
   }
 
   Future<void> _loadGlobalPopularTracks() async {
@@ -1261,90 +1261,141 @@ class PlayerController extends ChangeNotifier {
     await _startTrackPlayback(track);
   }
 
-  Future<void> _loadTrackRecommendations(PlayerTrack track) async {
+  Future<void> _loadTrackRecommendations(PlayerTrack track) {
     final id = track.deezerId;
-    if (id == null) return;
-    final request = ++_radioRequest;
-    var mapped = <PlayerTrack>[];
+    if (id == null) return Future<void>.value();
+
+    // The background queue fill and a fast user skip must share one request.
+    // Otherwise tapping Next while radio is loading starts duplicate lookups.
+    final pending = _radioLoads[id];
+    if (pending != null) return pending;
+
+    late final Future<void> load;
+    load = _fetchTrackRecommendations(track, id).whenComplete(() {
+      if (identical(_radioLoads[id], load)) _radioLoads.remove(id);
+    });
+    _radioLoads[id] = load;
+    return load;
+  }
+
+  Future<List<PlayerTrack>> _firstNonEmptyRadioResult(
+    List<Future<List<PlayerTrack>>> sources,
+  ) async {
+    if (sources.isEmpty) return const <PlayerTrack>[];
+
+    final completer = Completer<List<PlayerTrack>>();
+    var pending = sources.length;
+    for (final source in sources) {
+      unawaited(
+        source.then<void>(
+          (tracks) {
+            if (tracks.isNotEmpty && !completer.isCompleted) {
+              completer.complete(tracks);
+            }
+          },
+          onError: (Object _) {},
+        ).whenComplete(() {
+          pending--;
+          if (pending == 0 && !completer.isCompleted) {
+            completer.complete(const <PlayerTrack>[]);
+          }
+        }),
+      );
+    }
+
+    // A provider that stalls must never hold the queue indefinitely.
+    return completer.future.timeout(
+      const Duration(seconds: 13),
+      onTimeout: () => const <PlayerTrack>[],
+    );
+  }
+
+  Future<void> _fetchTrackRecommendations(PlayerTrack track, int id) async {
+    final api = FlowLyApiService.instance;
+    final sources = <Future<List<PlayerTrack>>>[];
+
+    // Ask the configured backend and Deezer in parallel. Deezer is a real
+    // fallback even when the FlowLy API is configured but unavailable/empty.
+    if (api.isConfigured) {
+      sources.add(
+        api.fetchRadio(id, limit: 25)
+            .timeout(const Duration(seconds: 12))
+            .then((rows) => rows.asMap().entries.map((entry) {
+                  final affinity = rows.isEmpty
+                      ? 0.0
+                      : (1 - entry.key / rows.length)
+                          .clamp(0.0, 1.0)
+                          .toDouble();
+                  return _fromApiTrack(
+                    entry.value,
+                    recommendationAffinity: affinity,
+                  );
+                }).whereType<PlayerTrack>().toList(growable: false)),
+      );
+    }
+
+    sources.add(
+      DeezerService.instance
+          .fetchTrackRadio(id, limit: 25)
+          .timeout(const Duration(seconds: 12))
+          .then((rows) => rows.asMap().entries.map((entry) {
+                final affinity = rows.isEmpty
+                    ? 0.0
+                    : (1 - entry.key / rows.length)
+                        .clamp(0.0, 1.0)
+                        .toDouble();
+                return _fromDeezer(
+                  entry.value,
+                  recommendationAffinity: affinity,
+                );
+              }).toList(growable: false)),
+    );
+
+    var mapped = await _firstNonEmptyRadioResult(sources);
+    if (!_sameTrack(_currentTrack, track)) return;
     var seededFromSimilarArtist = false;
 
-    // Seed autoplay and discovery with the first Deezer related artist.
-    final artistId = track.deezerArtistId;
-    if (!FlowLyApiService.instance.isConfigured && artistId != null) {
+    mapped = _filterRadioTracks(mapped, track);
+
+    // Related artists are a final fallback only. The old sequence tried the
+    // artist graph first (two serial requests), making every queue fill slow.
+    if (mapped.isEmpty && track.deezerArtistId != null) {
       try {
         final similarArtists = await DeezerService.instance
-            .fetchRelatedArtists(artistId, limit: 12)
-            .timeout(const Duration(seconds: 12));
-        if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
-        Map<String, dynamic>? firstSimilarArtist;
-        for (final artist in similarArtists) {
-          if (artist['id'] is num) {
-            firstSimilarArtist = artist;
-            break;
-          }
-        }
-        final similarArtistId = firstSimilarArtist?['id'];
-        if (similarArtistId is num) {
+            .fetchRelatedArtists(track.deezerArtistId!, limit: 8)
+            .timeout(const Duration(seconds: 8));
+        if (!_sameTrack(_currentTrack, track)) return;
+
+        final similarArtistId = similarArtists
+            .map((artist) => artist['id'])
+            .whereType<num>()
+            .map((value) => value.toInt())
+            .firstOrNull;
+        if (similarArtistId != null) {
           final topTracks = await DeezerService.instance
-              .fetchArtistTracks(similarArtistId.toInt(), limit: 50)
-              .timeout(const Duration(seconds: 12));
-          if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
+              .fetchArtistTracks(similarArtistId, limit: 30)
+              .timeout(const Duration(seconds: 10));
+          if (!_sameTrack(_currentTrack, track)) return;
           mapped = topTracks.asMap().entries.map((entry) {
-            final affinity = (1 - entry.key / topTracks.length)
-                .clamp(0.0, 1.0).toDouble();
-            return _fromDeezer(entry.value, recommendationAffinity: affinity);
+            final affinity = topTracks.isEmpty
+                ? 0.0
+                : (1 - entry.key / topTracks.length)
+                    .clamp(0.0, 1.0)
+                    .toDouble();
+            return _fromDeezer(
+              entry.value,
+              recommendationAffinity: affinity,
+            );
           }).toList(growable: false);
+          mapped = _filterRadioTracks(mapped, track);
           seededFromSimilarArtist = mapped.isNotEmpty;
         }
       } catch (_) {
-        // Fall back to provider radio if the related-artist catalog is unavailable.
+        // Keep the current track playable when every discovery source fails.
       }
     }
 
-    if (mapped.isEmpty && FlowLyApiService.instance.isConfigured) {
-      try {
-        final remote = await FlowLyApiService.instance.fetchRadio(id, limit: 25);
-        mapped = remote.asMap().entries.map((entry) =>
-          _fromApiTrack(entry.value, recommendationAffinity:
-            (1 - entry.key / remote.length).clamp(0.0, 1.0).toDouble())
-        ).whereType<PlayerTrack>().toList(growable: false);
-      } catch (_) {
-        // Deezer track radio remains the fallback.
-      }
-    }
-    if (mapped.isEmpty && !FlowLyApiService.instance.isConfigured) {
-      try {
-        final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
-        mapped = related.asMap().entries.map((entry) {
-          final affinity = related.isEmpty
-              ? 0.0
-              : (1 - entry.key / related.length).clamp(0.0, 1.0).toDouble();
-          return _fromDeezer(entry.value, recommendationAffinity: affinity);
-        }).toList(growable: false);
-      } catch (_) {
-        // Keep the current track playable if every recommendation source fails.
-      }
-    }
-
-    if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
-    final recentlyHeard = _recentlyPlayed.map(_trackKey).toSet();
-    mapped = mapped.where((item) =>
-        !_sameTrack(item, track) &&
-        !recentlyHeard.contains(_trackKey(item))).toList(growable: false);
-
-    // If all tracks from the first similar artist were already heard, try
-    // track-specific radio instead of leaving a one-item queue.
-    if (mapped.isEmpty && seededFromSimilarArtist) {
-      try {
-        final related = await DeezerService.instance.fetchTrackRadio(id, limit: 25);
-        if (request != _radioRequest || !_sameTrack(_currentTrack, track)) return;
-        mapped = related.where((item) => item.id != id).map(_fromDeezer).where(
-          (item) => !recentlyHeard.contains(_trackKey(item)),
-        ).toList(growable: false);
-        seededFromSimilarArtist = false;
-      } catch (_) {}
-    }
-    if (mapped.isEmpty) return;
+    if (!_sameTrack(_currentTrack, track) || mapped.isEmpty) return;
 
     final seen = <String>{};
     final unique = <PlayerTrack>[];
@@ -1356,7 +1407,6 @@ class PlayerController extends ChangeNotifier {
     if (unique.isEmpty) return;
 
     if (seededFromSimilarArtist) {
-      // Keep Home recommendations aligned with the first similar artist.
       _recommendationCandidates
         ..clear()
         ..addAll(unique.take(120));
@@ -1379,6 +1429,16 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
     unawaited(_cacheRecommendationCandidates());
     unawaited(_prefetchNextTrack());
+  }
+
+  List<PlayerTrack> _filterRadioTracks(
+    Iterable<PlayerTrack> tracks,
+    PlayerTrack current,
+  ) {
+    final recentlyHeard = _recentlyPlayed.map(_trackKey).toSet();
+    return tracks.where((item) =>
+        !_sameTrack(item, current) &&
+        !recentlyHeard.contains(_trackKey(item))).toList(growable: false);
   }
 
   Future<void> _loadLastFmMetadata(PlayerTrack track) async {
@@ -1459,28 +1519,36 @@ class PlayerController extends ChangeNotifier {
     if (!FlowLyApiService.instance.isConfigured) return;
     try {
       await FlowLyApiService.instance.initializeAnonymous();
-      await FlowLyApiService.instance.flushEvents();
+      // Upload the event backlog separately; it must not sit in front of the
+      // first recommendations request during startup.
+      unawaited(
+        FlowLyApiService.instance.flushEvents().catchError((Object _) {}),
+      );
       await _loadRemoteRecommendations();
     } catch (_) {
-      // Local recommendations remain available while the backend is offline.
+      // Local and provider-radio recommendations remain available offline.
     }
   }
 
   Future<void> _loadRemoteRecommendations() async {
     if (!FlowLyApiService.instance.isConfigured) return;
     try {
-      final rows = await FlowLyApiService.instance.fetchRecommendationFeed(limit: 40);
+      var rows = await FlowLyApiService.instance
+          .fetchRecommendationFeed(limit: 40)
+          .timeout(const Duration(seconds: 20));
+      // New/anonymous profiles may not have enough events for a personal feed.
+      // Use the discovery feed rather than leaving the Home section empty.
+      if (rows.isEmpty) {
+        rows = await FlowLyApiService.instance
+            .fetchDiscoverFeed(limit: 40)
+            .timeout(const Duration(seconds: 20));
+      }
       if (rows.isEmpty) return;
       final mapped = rows.asMap().entries.map((entry) =>
         _fromApiTrack(entry.value, recommendationAffinity:
           (1 - entry.key / rows.length).clamp(0.0, 1.0).toDouble())
       ).whereType<PlayerTrack>().toList(growable: false);
       if (mapped.isEmpty) return;
-      // The API has already ranked the complete current feed for this
-      // profile and language. Replace the previous server snapshot instead
-      // of retaining stale candidates from an older (e.g. global/Western) feed.
-      // Otherwise old cached tracks can keep a high recommendationAffinity
-      // and outrank the fresh regional recommendations.
       _recommendationCandidates
         ..clear()
         ..addAll(mapped.take(120));
@@ -1488,7 +1556,7 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
       unawaited(_cacheRecommendationCandidates());
     } catch (_) {
-      // Preserve cached/local recommendations if the API cannot be reached.
+      // Preserve cached/provider-radio recommendations if the API is offline.
     }
   }
 
