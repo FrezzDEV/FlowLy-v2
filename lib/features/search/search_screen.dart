@@ -367,7 +367,11 @@ class SearchScreenState extends State<SearchScreen> {
         albumTrackCount: item.albumTrackCount,
       );
 
-  Widget _trackTile(PlayerTrack track, {bool searched = false}) {
+  Widget _trackTile(
+    PlayerTrack track, {
+    bool searched = false,
+    bool removeFromHistory = false,
+  }) {
     final tile = ListTile(
       contentPadding: EdgeInsets.zero,
       leading: ClipRRect(
@@ -418,7 +422,7 @@ class SearchScreenState extends State<SearchScreen> {
       },
       trailing: const Icon(Icons.play_arrow_rounded),
     );
-    if (!searched) return tile;
+    if (!searched && !removeFromHistory) return tile;
 
     final key = track.deezerId?.toString() ?? '${track.title}|${track.artist}';
     return Dismissible(
@@ -431,11 +435,15 @@ class SearchScreenState extends State<SearchScreen> {
         child: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
       ),
       onDismissed: (_) {
-        setState(() {
-          _results.removeWhere((item) =>
-              item.id == track.deezerId ||
-              (item.title == track.title && item.artist == track.artist));
-        });
+        if (removeFromHistory) {
+          unawaited(_player.removeSelectedSearchTrack(track));
+        } else {
+          setState(() {
+            _results.removeWhere((item) =>
+                item.id == track.deezerId ||
+                (item.title == track.title && item.artist == track.artist));
+          });
+        }
       },
       child: tile,
     );
@@ -749,7 +757,7 @@ class SearchScreenState extends State<SearchScreen> {
                           const Text('Выбранные из поиска', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 8),
                           for (final track in _player.recentSearchTracks)
-                            _trackTile(track),
+                            _trackTile(track, removeFromHistory: true),
                         ],
                         if (_player.recentSearchQueries.isEmpty &&
                             _player.recentSearchedArtists.isEmpty &&
