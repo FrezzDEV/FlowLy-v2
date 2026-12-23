@@ -243,6 +243,30 @@ void main() {
       expect(current(), 9000);
     });
 
+    test('several unavailable tracks are skipped, also by hand', () async {
+      broken.addAll([9100, 9101, 9102, 9103, 9104]);
+      player.debugRadioSources = (_) => only(() async => tracks(9101, 7));
+
+      await player.playTrack(track(9100));
+      await settle();
+
+      expect(current(), 9105);
+      expect(ids(), [9105, 9106, 9107]);
+    });
+
+    test('an offline error keeps the queue', () async {
+      player.debugRadioSources = (_) => only(() async => tracks(9201, 4));
+      await player.playTrack(track(9200));
+      await settle();
+      player.debugStartPlayback =
+          (_) async => 'SocketException: Failed host lookup';
+
+      await player.handleTrackCompleted();
+
+      expect(current(), 9201);
+      expect(ids(), [9201, 9202, 9203, 9204]);
+    });
+
     test('late results from an old queue are ignored', () async {
       final old = Completer<List<PlayerTrack>>();
       player.debugRadioSources = (seed) => seed.deezerId == 10000

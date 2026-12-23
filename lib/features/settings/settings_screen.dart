@@ -54,6 +54,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _preferredArtists
       ..clear()
       ..addAll(_player.favoriteArtists);
+    _excludedTags
+      ..clear()
+      ..addAll(_player.excludedTags);
     if (!_api.isConfigured) {
       if (mounted) setState(() {
         _loading = false;
@@ -81,6 +84,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _loadError = null;
       });
       unawaited(_player.setFavoriteArtists(artists));
+      unawaited(_player.setExcludedTags(_excludedTags));
     } catch (_) {
       if (mounted) setState(() {
         _loading = false;
@@ -96,6 +100,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_saving) return;
     setState(() => _saving = true);
     await _player.setFavoriteArtists(_preferredArtists);
+    await _player.setExcludedTags(_excludedTags);
     if (!_api.isConfigured) {
       if (mounted) setState(() => _saving = false);
       return;
