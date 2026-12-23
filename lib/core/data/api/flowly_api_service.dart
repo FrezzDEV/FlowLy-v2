@@ -445,6 +445,32 @@ class FlowLyApiService {
         .toList(growable: false);
   }
 
+  /// Catalog search through YouTube Music. Every result is cached by the API.
+  Future<List<Map<String, dynamic>>> searchTracks(
+    String query, {
+    int limit = 25,
+  }) async {
+    if (!isConfigured || query.trim().isEmpty) {
+      return const <Map<String, dynamic>>[];
+    }
+    final response = await http.get(_uri('/search', {
+      'q': query.trim(),
+      'limit': '$limit',
+      'provider': 'youtube',
+    })).timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Track search HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const FlowLyApiException('Invalid track search response');
+    }
+    return (decoded['data'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
   Future<Map<String, dynamic>> fetchTasteProfile() async {
     await initializeAnonymous();
     final response = await http.get(_uri('/me/taste-profile'), headers: _headers)

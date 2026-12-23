@@ -534,7 +534,7 @@ Future<void> showPlaylistDetailsSheet(
                                 title: Text(track.title),
                                 subtitle: Text(track.artist),
                                 onTap: () {
-                                  controller.playTrack(track);
+                                  controller.playTrack(track, queue: playlist.tracks);
                                   Navigator.of(sheetContext).pop();
                                   WidgetsBinding.instance.addPostFrameCallback((_) {
                                     draggablePlayerKey.currentState?.open();

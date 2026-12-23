@@ -211,12 +211,12 @@ class CatalogCollectionScreen extends StatelessWidget {
                       if (isCurrent) {
                         controller.togglePlay();
                       } else {
-                        controller.playTrack(track);
+                        controller.playTrack(track, queue: tracks);
                       }
                     },
                   ),
                   onTap: () {
-                    controller.playTrack(track);
+                    controller.playTrack(track, queue: tracks);
                     draggablePlayerKey.currentState?.open();
                   },
                 ),

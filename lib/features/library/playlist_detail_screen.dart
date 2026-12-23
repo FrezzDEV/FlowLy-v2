@@ -492,14 +492,14 @@ class PlaylistDetailScreen extends StatelessWidget {
                                     if (isCurrent) {
                                       controller.togglePlay();
                                     } else {
-                                      controller.playTrack(track);
+                                      controller.playTrack(track, queue: playlist.tracks);
                                     }
                                   },
                                 ),
                               ],
                             ),
                             onTap: () {
-                              controller.playTrack(track);
+                              controller.playTrack(track, queue: playlist.tracks);
                               draggablePlayerKey.currentState?.open();
                             },
                           ),
