@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 
 import '../../core/data/lyrics/lrclib_service.dart';
 import 'animated_music_player.dart' show AlbumCover;
+import 'lyrics_fill.dart';
 import 'player_controller.dart';
 
 class LyricsImmersiveLayer extends StatefulWidget {
@@ -251,29 +252,30 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
             child: LayoutBuilder(
               builder: (context, constraints) {
                 if (line.syllables.isNotEmpty) {
-                  const syllableEdgeWidth = .12;
                   final timedSpans = <TextSpan>[];
+                  // Overlapping timings must not light up two places at once.
+                  var previousDone = true;
                   for (final syllable in line.syllables) {
                     final characters = syllable.text.runes.toList(growable: false);
                     final durationMs = math.max(
                       1,
                       syllable.end.inMilliseconds - syllable.start.inMilliseconds,
                     );
-                    final progress = ((position.inMilliseconds -
-                                syllable.start.inMilliseconds) /
-                            durationMs)
-                        .clamp(0.0, 1.0)
-                        .toDouble();
+                    final progress = previousDone
+                        ? ((position.inMilliseconds -
+                                    syllable.start.inMilliseconds) /
+                                durationMs)
+                            .clamp(0.0, 1.0)
+                            .toDouble()
+                        : 0.0;
+                    previousDone = progress >= 1;
                     for (var characterIndex = 0;
                         characterIndex < characters.length;
                         characterIndex++) {
-                      final x = (characterIndex + 1) /
-                          math.max(1, characters.length);
-                      final linear = ((progress + syllableEdgeWidth - x) /
-                              syllableEdgeWidth)
-                          .clamp(0.0, 1.0)
-                          .toDouble();
-                      final reveal = linear * linear * (3 - 2 * linear);
+                      final reveal = LyricFill.softReveal(
+                        progress,
+                        characterIndex / math.max(1, characters.length),
+                      );
                       timedSpans.add(TextSpan(
                         text: String.fromCharCode(characters[characterIndex]),
                         style: TextStyle(
@@ -306,78 +308,50 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                 }
 
                 final plain = line.text;
+                // Measure with the same style and text scale the Text below
+                // uses, otherwise the rows wrap at different places.
+                final textStyle = (Theme.of(context).textTheme.bodyMedium ??
+                        const TextStyle())
+                    .merge(baseStyle);
+                final characters = [
+                  for (final rune in plain.runes) String.fromCharCode(rune),
+                ];
                 final painter = TextPainter(
-                  text: TextSpan(text: plain, style: baseStyle),
+                  text: TextSpan(
+                    style: textStyle,
+                    children: [
+                      for (final character in characters)
+                        TextSpan(text: character),
+                    ],
+                  ),
                   textDirection: Directionality.of(context),
+                  textScaler: MediaQuery.textScalerOf(context),
                   maxLines: 3,
+                  ellipsis: '\u2026',
                 )..layout(maxWidth: constraints.maxWidth);
-                final metrics = painter.computeLineMetrics();
-                final runeOffsets = <int>[];
-                var offset = 0;
-                for (final rune in plain.runes) {
-                  runeOffsets.add(offset);
-                  offset += String.fromCharCode(rune).length;
-                }
-                final positions = <double>[];
-                for (final runeOffset in runeOffsets) {
-                  final caret = painter.getOffsetForCaret(
-                    TextPosition(offset: runeOffset),
-                    Rect.zero,
-                  );
-                  final metricIndex = metrics.indexWhere((metric) =>
-                    caret.dy >= metric.baseline - metric.ascent - 1 &&
-                    caret.dy <= metric.baseline + metric.descent + 1);
-                  final metric = metricIndex >= 0 ? metrics[metricIndex] : (metrics.isNotEmpty ? metrics.first : null);
-                  // Treat a wrapped lyric as one continuous reading line.
-                  // A horizontal shader over the whole Text widget paints the
-                  // same progress on every wrapped row, which makes several
-                  // rows turn white simultaneously.
-                  final visualLine = metricIndex < 0 ? 0 : metricIndex;
-                  final withinLine = metric == null || metric.width <= 0
-                      ? 0.0
-                      : (caret.dx / metric.width).clamp(0.0, 1.0).toDouble();
-                  positions.add(
-                    ((visualLine + withinLine) / math.max(1, metrics.length))
-                        .clamp(0.0, 1.0)
-                        .toDouble(),
-                  );
-                }
+                final lyricFill = LyricFill.measure(painter, plain);
+                painter.dispose();
 
-                // LRC не даёт тайминги отдельных слов, поэтому создаём
-                // мягкую границу волны по координате каждого символа.
-                // Цвет символа плавно смешивается от серого к белому:
-                // буква не переключается целиком в один кадр.
-                const edgeWidth = .12;
-                final spans = <TextSpan>[];
-                var runeIndex = 0;
-                for (final rune in plain.runes) {
-                  final character = String.fromCharCode(rune);
-                  final x = positions.isEmpty ? 0.0 : positions[runeIndex];
-                  final double reveal;
-                  if (index < active) {
-                    reveal = 1;
-                  } else if (index > active || positions.isEmpty) {
-                    reveal = 0;
-                  } else {
-                    final wave =
-                        math.sin((x * 2.4 - fill * 7.0) * math.pi) * .045;
-                    final linear = ((fill + wave + edgeWidth - x) / edgeWidth)
-                        .clamp(0.0, 1.0).toDouble();
-                    // Keep the moving wave contour while softening each
-                    // character's transition from grey to white.
-                    reveal = linear * linear * (3 - 2 * linear);
-                  }
-                  final color = Color.lerp(
-                    const Color(0xFF777777),
-                    Colors.white,
-                    reveal,
-                  )!;
-                  spans.add(TextSpan(
-                    text: character,
-                    style: TextStyle(color: color),
-                  ));
-                  runeIndex++;
-                }
+                // LRC не даёт тайминги отдельных слов, поэтому волна идёт по
+                // координатам символов: сначала вся первая строка переноса,
+                // потом следующая.
+                final spans = <TextSpan>[
+                  for (var i = 0; i < characters.length; i++)
+                    TextSpan(
+                      text: characters[i],
+                      style: TextStyle(
+                        color: Color.lerp(
+                          const Color(0xFF777777),
+                          Colors.white,
+                          index < active
+                              ? 1
+                              : index > active
+                                  ? 0
+                                  : lyricFill.reveal(i, fill),
+                        ),
+                      ),
+                    ),
+                ];
 
                 return Material(
                   color: Colors.transparent,
@@ -391,7 +365,7 @@ class _LyricsImmersiveLayerState extends State<LyricsImmersiveLayer>
                         TextSpan(children: spans),
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: baseStyle,
+                        style: textStyle,
                       ),
                     ),
                   ),
