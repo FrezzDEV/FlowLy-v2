@@ -30,6 +30,10 @@ class CatalogCollectionScreen extends StatelessWidget {
     final controller = PlayerController.instance;
     final artist = tracks.isEmpty ? '' : tracks.first.artist;
     final totalDuration = tracks.fold<int>(0, (sum, track) => sum + track.duration.inSeconds);
+    final coverSize = min(
+      min(MediaQuery.sizeOf(context).width - 64, 390.0),
+      MediaQuery.sizeOf(context).height * .38,
+    );
     String formatDuration(int seconds) =>
         (seconds ~/ 60).toString() + ':' + (seconds % 60).toString().padLeft(2, '0');
 
@@ -96,8 +100,8 @@ class CatalogCollectionScreen extends StatelessWidget {
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(25),
                 child: SizedBox(
-                  width: min(MediaQuery.sizeOf(context).width - 64, 390.0),
-                  height: min(MediaQuery.sizeOf(context).width - 64, 390),
+                  width: coverSize,
+                  height: coverSize,
                   child: imageUrl != null && imageUrl!.isNotEmpty
                       ? Image.network(imageUrl!, fit: BoxFit.cover,
                           errorBuilder: (_, __, ___) => _albumArtworkFallback())
