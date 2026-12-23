@@ -973,6 +973,17 @@ class PlayerController extends ChangeNotifier {
     unawaited(_initializeRecommendationBackend());
   }
 
+  void _mergeCatalogTracks(Iterable<PlayerTrack> incoming) {
+    // Refresh the remote chart without discarding tracks already present in
+    // the in-memory catalog (e.g. imported/local discovery candidates).
+    final merged = <String, PlayerTrack>{};
+    for (final track in [...catalog, ...incoming]) {
+      final key = '${track.title.trim().toLowerCase()}|${track.artist.trim().toLowerCase()}';
+      if (key != '|') merged[key] = track;
+    }
+    catalog = merged.values.toList(growable: false);
+  }
+
   Future<void> _loadCatalog() async {
     // The configured FlowLy API is the source of playable catalog IDs.
     // Its chart endpoint caches tracks before the client requests /stream.
@@ -982,7 +993,7 @@ class PlayerController extends ChangeNotifier {
         final mapped = rows.map((item) => _fromApiTrack(item))
             .whereType<PlayerTrack>().toList(growable: false);
         if (mapped.isEmpty) return;
-        catalog = mapped;
+        _mergeCatalogTracks(mapped);
         if (_playQueue.isEmpty ||
             (_playQueue.length == 1 && _sameTrack(_playQueue.first, _currentTrack))) {
           _playQueue = _currentTrack.title.isEmpty
@@ -1000,8 +1011,7 @@ class PlayerController extends ChangeNotifier {
     try {
       final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
       if (remoteTracks.isEmpty) return;
-      catalog = remoteTracks.map((item) => _fromDeezer(item))
-          .toList(growable: false);
+      _mergeCatalogTracks(remoteTracks.map((item) => _fromDeezer(item)));
       _refreshRecommendations();
       notifyListeners();
     } catch (_) {
