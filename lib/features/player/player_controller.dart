@@ -1542,32 +1542,40 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> _loadRemoteRecommendations() async {
     if (!FlowLyApiService.instance.isConfigured) return;
+
+    var rows = <Map<String, dynamic>>[];
     try {
-      var rows = await FlowLyApiService.instance
+      rows = await FlowLyApiService.instance
           .fetchRecommendationFeed(limit: 40)
           .timeout(const Duration(seconds: 20));
-      // New/anonymous profiles may not have enough events for a personal feed.
-      // Use the discovery feed rather than leaving the Home section empty.
-      if (rows.isEmpty) {
+    } catch (_) {
+      // A failed personal feed must not suppress the discovery fallback.
+    }
+
+    // New/anonymous profiles may have no personal feed yet. Also use this
+    // endpoint when the personalized route is unavailable, not only on [].
+    if (rows.isEmpty) {
+      try {
         rows = await FlowLyApiService.instance
             .fetchDiscoverFeed(limit: 40)
             .timeout(const Duration(seconds: 20));
+      } catch (_) {
+        // Local provider-radio candidates remain available.
       }
-      if (rows.isEmpty) return;
-      final mapped = rows.asMap().entries.map((entry) =>
-        _fromApiTrack(entry.value, recommendationAffinity:
-          (1 - entry.key / rows.length).clamp(0.0, 1.0).toDouble())
-      ).whereType<PlayerTrack>().toList(growable: false);
-      if (mapped.isEmpty) return;
-      _recommendationCandidates
-        ..clear()
-        ..addAll(mapped.take(120));
-      _refreshRecommendations();
-      notifyListeners();
-      unawaited(_cacheRecommendationCandidates());
-    } catch (_) {
-      // Preserve cached/provider-radio recommendations if the API is offline.
     }
+    if (rows.isEmpty) return;
+
+    final mapped = rows.asMap().entries.map((entry) =>
+      _fromApiTrack(entry.value, recommendationAffinity:
+        (1 - entry.key / rows.length).clamp(0.0, 1.0).toDouble())
+    ).whereType<PlayerTrack>().toList(growable: false);
+    if (mapped.isEmpty) return;
+    _recommendationCandidates
+      ..clear()
+      ..addAll(mapped.take(120));
+    _refreshRecommendations();
+    notifyListeners();
+    unawaited(_cacheRecommendationCandidates());
   }
 
   bool _hasNextQueuedTrack() {
