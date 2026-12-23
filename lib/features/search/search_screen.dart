@@ -159,6 +159,17 @@ class SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  void openArtistFromPlayer(PlayerTrack track) {
+    final artist = <String, dynamic>{
+      'name': track.artist,
+      'id': track.deezerArtistId,
+      'picture': track.artistImageUrl ?? track.imageUrl,
+      'picture_medium': track.artistImageUrl ?? track.imageUrl,
+      'picture_big': track.artistImageUrl ?? track.imageUrl,
+    };
+    _openArtist(artist);
+  }
+
   void _openArtist(Map<String, dynamic> artist) {
     _debounce?.cancel();
     unawaited(_player.recordSearchedArtist(artist));
