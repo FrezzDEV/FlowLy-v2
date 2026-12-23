@@ -2,8 +2,6 @@ import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 
-import '../../core/ui/flowly_skeleton.dart';
-import '../../core/data/deezer/deezer_service.dart';
 
 import '../../navigation/reveal_stagger.dart';
 import '../player/draggable_player.dart';
