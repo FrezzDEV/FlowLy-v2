@@ -156,12 +156,14 @@ class _AppShellState extends State<AppShell> {
   late final ValueNotifier<int> _selectedTab = ValueNotifier<int>(_selected);
   final GlobalKey<NavigatorState> _contentNavigatorKey =
       GlobalKey<NavigatorState>();
+  final GlobalKey<SearchScreenState> _searchScreenKey =
+      GlobalKey<SearchScreenState>();
 
-  late final List<Widget> _pages = const [
-    HomeScreen(),
-    SearchScreen(),
-    LibraryScreen(),
-    SettingsScreen(),
+  late final List<Widget> _pages = [
+    const HomeScreen(),
+    SearchScreen(key: _searchScreenKey),
+    const LibraryScreen(),
+    const SettingsScreen(),
   ];
 
   @override
@@ -170,9 +172,38 @@ class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
+  void _selectTab(int index) {
+    if (index == _selected && index == 1) {
+      _searchScreenKey.currentState?.showHistory();
+      return;
+    }
+    _contentNavigatorKey.currentState?.popUntil((route) => route.isFirst);
+    setState(() => _selected = index);
+    _selectedTab.value = index;
+  }
+
+  void _handleSystemBack(bool didPop) {
+    if (didPop) return;
+    final navigator = _contentNavigatorKey.currentState;
+    if (navigator?.canPop() == true) {
+      navigator!.pop();
+      return;
+    }
+    if (_selected == 1 &&
+        (_searchScreenKey.currentState?.handleSystemBack() ?? false)) {
+      return;
+    }
+    if (_selected != 0) _selectTab(0);
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Stack(
+    return PopScope<void>(
+      // In non-home tabs, Android Back navigates within FlowLy instead of
+      // immediately popping the root route and sending the app to background.
+      canPop: _selected == 0,
+      onPopInvokedWithResult: (didPop, result) => _handleSystemBack(didPop),
+      child: Stack(
       children: [
         Scaffold(
           body: Navigator(
@@ -196,14 +227,7 @@ class _AppShellState extends State<AppShell> {
                   height: 54,
                   labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                   selectedIndex: _selected,
-                  onDestinationSelected: (index) {
-                    // Always leave any nested playlist/detail page when a main
-                    // tab is selected, regardless of where the user is.
-                    _contentNavigatorKey.currentState
-                        ?.popUntil((route) => route.isFirst);
-                    setState(() => _selected = index);
-                    _selectedTab.value = index;
-                  },
+                  onDestinationSelected: _selectTab,
                   backgroundColor: const Color(0xFF101114),
                   indicatorColor: Colors.transparent,
                   destinations: [
@@ -245,6 +269,7 @@ class _AppShellState extends State<AppShell> {
         ),
         DraggableView(key: draggablePlayerKey),
       ],
+      ),
     );
   }
 }
