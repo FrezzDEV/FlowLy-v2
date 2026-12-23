@@ -273,6 +273,7 @@ class PlayerController extends ChangeNotifier {
   bool _handlingCompletion = false;
   PlaybackRepeatMode _repeatMode = PlaybackRepeatMode.off;
   final Map<int, Future<void>> _radioLoads = <int, Future<void>>{};
+  int _recommendationRefreshGeneration = 0;
   bool _refreshingStream = false;
   DateTime? _streamResolvedAt;
   final Map<String, ({String path, DateTime cachedAt})> _prefetchedAudioFiles =
@@ -694,16 +695,22 @@ class PlayerController extends ChangeNotifier {
         : _isFullTrackSource
             ? 'newpipe'
             : 'deezer_preview';
+    final generation = ++_recommendationRefreshGeneration;
 
-    // Analytics and discovery are independent. A slow event upload must not
-    // delay the recommendation refresh or anything in the playback pipeline.
-    unawaited(
-      FlowLyApiService.instance
-          .recordPlay(deezerId, source: source)
-          .catchError((Object _) {}),
-    );
-    unawaited(_loadGlobalPopularTracks());
-    unawaited(_loadRemoteRecommendations());
+    // Event upload runs outside the playback pipeline. Refresh the server feed
+    // after the event is accepted so its ranking can include this listening.
+    unawaited(() async {
+      try {
+        await FlowLyApiService.instance.recordPlay(deezerId, source: source);
+        if (generation != _recommendationRefreshGeneration) return;
+        await Future.wait([
+          _loadGlobalPopularTracks(),
+          _loadRemoteRecommendations(),
+        ]);
+      } catch (_) {
+        // Playback and local recommendations must not depend on analytics.
+      }
+    }());
   }
 
   Future<void> _loadGlobalPopularTracks() async {
