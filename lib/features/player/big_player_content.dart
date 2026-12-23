@@ -33,11 +33,13 @@ class BigPlayerContent extends StatefulWidget {
     required this.player,
     required this.active,
     required this.onOpenLyrics,
+    required this.onOpenArtist,
   });
 
   final PlayerController player;
   final bool active;
   final VoidCallback onOpenLyrics;
+  final VoidCallback onOpenArtist;
 
   @override
   State<BigPlayerContent> createState() => _BigPlayerContentState();
@@ -602,7 +604,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                             ),
                           ),
                           trailing: isCurrent
-                              ? const Icon(Icons.equalizer_rounded, color: Colors.white)
+                              ? _NowPlayingBars(isPlaying: _player.isPlaying)
                               : Text(
                                   _formatSeconds(track.playbackDuration.inSeconds.toDouble()),
                                   style: const TextStyle(color: Colors.white38, fontSize: 11),
@@ -676,16 +678,21 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          VerticalTrackLabel(
-                            text: _track.artist,
-                            trackKey: _track.id,
-                            height: 24,
-                            duration: _reduceMotion
-                                ? Duration.zero
-                                : const Duration(milliseconds: 210),
-                            style: const TextStyle(
-                              color: Colors.white70,
-                              fontSize: 16,
+                          GestureDetector(
+                            key: const ValueKey('big-player-artist'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: widget.onOpenArtist,
+                            child: VerticalTrackLabel(
+                              text: _track.artist,
+                              trackKey: _track.id,
+                              height: 24,
+                              duration: _reduceMotion
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 210),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 16,
+                              ),
                             ),
                           ),
                           if (_player.playbackError != null)
@@ -1375,4 +1382,93 @@ class _LyricsLetterButton extends StatelessWidget {
           ),
         ),
       );
+}
+
+
+/// Three moving level bars used only for the active queue row.
+class _NowPlayingBars extends StatefulWidget {
+  const _NowPlayingBars({required this.isPlaying});
+
+  final bool isPlaying;
+
+  @override
+  State<_NowPlayingBars> createState() => _NowPlayingBarsState();
+}
+
+class _NowPlayingBarsState extends State<_NowPlayingBars>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animation;
+  bool _reduceMotion = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _animation = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 860),
+    );
+    if (widget.isPlaying) _animation.repeat();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = MediaQuery.disableAnimationsOf(context);
+    _syncAnimation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _NowPlayingBars oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isPlaying != widget.isPlaying) _syncAnimation();
+  }
+
+  void _syncAnimation() {
+    if (widget.isPlaying && !_reduceMotion) {
+      if (!_animation.isAnimating) _animation.repeat();
+    } else {
+      _animation.stop();
+      _animation.value = .25;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const ValueKey('queue_now_playing_bars'),
+      width: 22,
+      height: 24,
+      child: AnimatedBuilder(
+        animation: _animation,
+        builder: (context, _) {
+          final phase = _animation.value * math.pi * 2;
+          const pausedHeights = <double>[8, 16, 11];
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: List<Widget>.generate(3, (index) {
+              final height = widget.isPlaying && !_reduceMotion
+                  ? 5 + (math.sin(phase + index * 2.05) + 1) * 6.5
+                  : pausedHeights[index];
+              return Container(
+                width: 3.5,
+                height: height,
+                margin: const EdgeInsets.symmetric(horizontal: 1.15),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(3),
+                ),
+              );
+            }),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _animation.dispose();
+    super.dispose();
+  }
 }

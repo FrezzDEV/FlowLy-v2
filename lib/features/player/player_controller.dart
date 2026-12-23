@@ -142,11 +142,16 @@ class MusicRecommendationEngine {
     required Iterable<PlayerTrack> history,
     required Iterable<PlayerTrack> favorites,
     required Iterable<PlayerTrack> candidates,
+    Iterable<String> favoriteArtistNames = const <String>[],
     int limit = 24,
   }) {
     if (limit <= 0) return const <PlayerTrack>[];
     final historyList = history.toList(growable: false);
     final favoriteList = favorites.toList(growable: false);
+    final preferredArtists = favoriteArtistNames
+        .map(_normalize)
+        .where((name) => name.isNotEmpty)
+        .toSet();
     final heard = <String>{
       ...historyList.map(_identity),
       ...favoriteList.map(_identity),
@@ -161,7 +166,9 @@ class MusicRecommendationEngine {
 
     // No listening signal means there is no defensible personal recommendation.
     // Do not disguise a generic global chart as a personalized feed.
-    if (seeds.isEmpty) return const <PlayerTrack>[];
+    if (seeds.isEmpty && preferredArtists.isEmpty) {
+      return const <PlayerTrack>[];
+    }
 
     final scored = <({PlayerTrack track, double score})>[];
     final seen = <String>{};
@@ -169,6 +176,14 @@ class MusicRecommendationEngine {
       final identity = _identity(candidate);
       if (!seen.add(identity) || heard.contains(identity)) continue;
       var score = candidate.recommendationAffinity * 3.2;
+      final candidateArtist = _normalize(candidate.artist);
+      for (final preferred in preferredArtists) {
+        if (candidateArtist == preferred) {
+          score += 7.0;
+        } else {
+          score += _overlap(candidate.artist, preferred) * 2.8;
+        }
+      }
       for (final seed in seeds) {
         final source = seed.track;
         final weight = seed.weight;
@@ -236,6 +251,8 @@ class PlayerController extends ChangeNotifier {
   static const String _playlistStorageKey = 'flowly.playlists.v1';
   static const String _recentSearchesKey = 'flowly.search.history.v1';
   static const String _recentSearchTracksKey = 'flowly.search.tracks.v1';
+  static const String _recentSearchArtistsKey = 'flowly.search.artists.v1';
+  static const String _favoriteArtistsKey = 'flowly.favorite.artists.v1';
   static const String _recentlyPlayedKey = 'flowly.recently.played.v1';
   static const String _playCountsKey = 'flowly.play.counts.v1';
   static const String _recommendationCandidatesKey =
@@ -267,6 +284,8 @@ class PlayerController extends ChangeNotifier {
   final Map<String, http.Client> _activeDownloads = <String, http.Client>{};
   final List<String> _recentSearchQueries = <String>[];
   final List<PlayerTrack> _recentSearchTracks = <PlayerTrack>[];
+  final List<Map<String, dynamic>> _recentSearchedArtists = <Map<String, dynamic>>[];
+  final List<String> _favoriteArtists = <String>[];
   final List<PlayerTrack> _recentlyPlayed = <PlayerTrack>[];
   final Map<String, int> _playCounts = <String, int>{};
   List<PlayerTrack> _globalPopularTracks = <PlayerTrack>[];
@@ -302,6 +321,7 @@ class PlayerController extends ChangeNotifier {
   @visibleForTesting
   Duration retryDelay = const Duration(seconds: 2);
   PlaybackRepeatMode _repeatMode = PlaybackRepeatMode.off;
+  int _recommendationRefreshGeneration = 0;
   bool _refreshingStream = false;
   DateTime? _streamResolvedAt;
   final Map<String, ({String path, DateTime cachedAt})> _prefetchedAudioFiles =
@@ -476,6 +496,75 @@ class PlayerController extends ChangeNotifier {
       List<String>.unmodifiable(_recentSearchQueries);
   List<PlayerTrack> get recentSearchTracks =>
       List<PlayerTrack>.unmodifiable(_recentSearchTracks);
+  List<Map<String, dynamic>> get recentSearchedArtists =>
+      List<Map<String, dynamic>>.unmodifiable(_recentSearchedArtists);
+  List<String> get favoriteArtists => List<String>.unmodifiable(_favoriteArtists);
+
+  bool isArtistFavorite(String name) => _favoriteArtists.any(
+        (item) => item.toLowerCase() == name.trim().toLowerCase(),
+      );
+
+  Future<void> setFavoriteArtists(Iterable<String> artists) async {
+    final seen = <String>{};
+    final updated = <String>[];
+    for (final raw in artists) {
+      final name = raw.trim();
+      if (name.isNotEmpty && seen.add(name.toLowerCase()) && updated.length < 50) {
+        updated.add(name);
+      }
+    }
+    _favoriteArtists
+      ..clear()
+      ..addAll(updated);
+    _refreshRecommendations();
+    notifyListeners();
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setStringList(_favoriteArtistsKey, _favoriteArtists);
+    } catch (_) {
+      // Keep the selection for the current session if storage is unavailable.
+    }
+  }
+
+  Future<void> recordSearchedArtist(Map<String, dynamic> artist) async {
+    final name = (artist['name'] ?? '').toString().trim();
+    if (name.isEmpty) return;
+    final rawId = artist['id'];
+    final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId');
+    final picture = (artist['picture_xl'] ??
+            artist['picture_big'] ??
+            artist['picture_medium'] ??
+            artist['picture'] ??
+            '').toString();
+    final entry = <String, dynamic>{
+      if (id != null) 'id': id,
+      'name': name,
+      'picture': picture,
+    };
+    _recentSearchedArtists.removeWhere((item) {
+      final itemId = item['id'];
+      if (id != null && itemId is num) return itemId.toInt() == id;
+      return (item['name'] ?? '').toString().toLowerCase() == name.toLowerCase();
+    });
+    _recentSearchedArtists.insert(0, entry);
+    if (_recentSearchedArtists.length > 20) _recentSearchedArtists.removeLast();
+    searchHistoryRevision.value++;
+    notifyListeners();
+    await _persistHistory();
+  }
+
+  Future<void> removeSearchedArtist(Map<String, dynamic> artist) async {
+    final id = artist['id'];
+    final name = (artist['name'] ?? '').toString().toLowerCase();
+    _recentSearchedArtists.removeWhere((item) {
+      final itemId = item['id'];
+      if (id is num && itemId is num) return itemId.toInt() == id.toInt();
+      return (item['name'] ?? '').toString().toLowerCase() == name;
+    });
+    searchHistoryRevision.value++;
+    notifyListeners();
+    await _persistHistory();
+  }
   List<PlayerTrack> get recentlyPlayed =>
       List<PlayerTrack>.unmodifiable(_recentlyPlayed);
 
@@ -504,14 +593,16 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> recordSelectedSearchTrack(PlayerTrack track) async {
-    _recentSearchTracks.removeWhere((item) =>
-        item.deezerId != null && item.deezerId == track.deezerId);
-    _recentSearchTracks.removeWhere((item) =>
-        item.deezerId == null &&
-        item.title == track.title &&
-        item.artist == track.artist);
+    _recentSearchTracks.removeWhere((item) => _sameTrack(item, track));
     _recentSearchTracks.insert(0, track);
     if (_recentSearchTracks.length > 20) _recentSearchTracks.removeLast();
+    searchHistoryRevision.value++;
+    notifyListeners();
+    await _persistHistory();
+  }
+
+  Future<void> removeSelectedSearchTrack(PlayerTrack track) async {
+    _recentSearchTracks.removeWhere((item) => _sameTrack(item, track));
     searchHistoryRevision.value++;
     notifyListeners();
     await _persistHistory();
@@ -594,10 +685,34 @@ class PlayerController extends ChangeNotifier {
     }
   }
 
+  List<Map<String, dynamic>> _readStoredArtists(String? encoded) {
+    if (encoded == null || encoded.isEmpty) return <Map<String, dynamic>>[];
+    try {
+      final decoded = jsonDecode(encoded);
+      if (decoded is! List) return <Map<String, dynamic>>[];
+      return decoded.whereType<Map>().map((item) {
+        final name = (item['name'] ?? '').toString().trim();
+        final id = item['id'];
+        return <String, dynamic>{
+          if (id is num) 'id': id.toInt(),
+          'name': name,
+          'picture': (item['picture'] ?? '').toString(),
+        };
+      }).where((item) => (item['name'] as String).isNotEmpty).toList();
+    } catch (_) {
+      return <Map<String, dynamic>>[];
+    }
+  }
+
   Future<void> _persistHistory() async {
     try {
       final preferences = await SharedPreferences.getInstance();
       await preferences.setStringList(_recentSearchesKey, _recentSearchQueries);
+      await preferences.setString(
+        _recentSearchArtistsKey,
+        jsonEncode(_recentSearchedArtists),
+      );
+      await preferences.setStringList(_favoriteArtistsKey, _favoriteArtists);
       await preferences.setString(
         _recentSearchTracksKey,
         jsonEncode(_recentSearchTracks.map(_trackToJson).toList()),
@@ -722,20 +837,26 @@ class PlayerController extends ChangeNotifier {
   void _recordGlobalPlay(PlayerTrack track) {
     final deezerId = track.deezerId;
     if (deezerId == null || !FlowLyApiService.instance.isConfigured) return;
+
+    final source = track.localAudioPath != null
+        ? 'local_file'
+        : _isFullTrackSource
+            ? 'newpipe'
+            : 'deezer_preview';
+    final generation = ++_recommendationRefreshGeneration;
+
+    // Event upload runs outside the playback pipeline. Refresh the server feed
+    // after the event is accepted so its ranking can include this listening.
     unawaited(() async {
       try {
-        await FlowLyApiService.instance.recordPlay(
-          deezerId,
-          source: track.localAudioPath != null
-              ? 'local_file'
-              : _isFullTrackSource
-                  ? 'newpipe'
-                  : 'deezer_preview',
-        );
-        await _loadGlobalPopularTracks();
-        await _loadRemoteRecommendations();
+        await FlowLyApiService.instance.recordPlay(deezerId, source: source);
+        if (generation != _recommendationRefreshGeneration) return;
+        await Future.wait([
+          _loadGlobalPopularTracks(),
+          _loadRemoteRecommendations(),
+        ]);
       } catch (_) {
-        // Local playback must never depend on analytics availability.
+        // Playback and local recommendations must not depend on analytics.
       }
     }());
   }
@@ -793,6 +914,12 @@ class PlayerController extends ChangeNotifier {
       _recentSearchTracks
         ..clear()
         ..addAll(_readStoredTracks(preferences.getString(_recentSearchTracksKey)));
+      _recentSearchedArtists
+        ..clear()
+        ..addAll(_readStoredArtists(preferences.getString(_recentSearchArtistsKey)));
+      _favoriteArtists
+        ..clear()
+        ..addAll(preferences.getStringList(_favoriteArtistsKey) ?? const <String>[]);
       _recentlyPlayed
         ..clear()
         ..addAll(_readStoredTracks(preferences.getString(_recentlyPlayedKey)));
@@ -883,6 +1010,17 @@ class PlayerController extends ChangeNotifier {
     unawaited(_initializeRecommendationBackend());
   }
 
+  void _mergeCatalogTracks(Iterable<PlayerTrack> incoming) {
+    // Refresh the remote chart without discarding tracks already present in
+    // the in-memory catalog (e.g. imported/local discovery candidates).
+    final merged = <String, PlayerTrack>{};
+    for (final track in [...catalog, ...incoming]) {
+      final key = '${track.title.trim().toLowerCase()}|${track.artist.trim().toLowerCase()}';
+      if (key != '|') merged.putIfAbsent(key, () => track);
+    }
+    catalog = merged.values.toList(growable: false);
+  }
+
   Future<void> _loadCatalog() async {
     // The configured FlowLy API is the source of playable catalog IDs.
     // Its chart endpoint caches tracks before the client requests /stream.
@@ -892,7 +1030,7 @@ class PlayerController extends ChangeNotifier {
         final mapped = rows.map((item) => _fromApiTrack(item))
             .whereType<PlayerTrack>().toList(growable: false);
         if (mapped.isEmpty) return;
-        catalog = mapped;
+        _mergeCatalogTracks(mapped);
         // Only before the first selection: a chart must never become autoplay.
         if (_playQueue.isEmpty && _currentTrack.title.isEmpty) {
           _playQueue = List<PlayerTrack>.from(catalog);
@@ -908,8 +1046,7 @@ class PlayerController extends ChangeNotifier {
     try {
       final remoteTracks = await DeezerService.instance.fetchChart(limit: 40);
       if (remoteTracks.isEmpty) return;
-      catalog = remoteTracks.map((item) => _fromDeezer(item))
-          .toList(growable: false);
+      _mergeCatalogTracks(remoteTracks.map((item) => _fromDeezer(item)));
       _refreshRecommendations();
       notifyListeners();
     } catch (_) {
@@ -930,7 +1067,7 @@ class PlayerController extends ChangeNotifier {
     }
     final favorites = playlistById(favoritesPlaylistId)?.tracks ??
         const <PlayerTrack>[];
-    if (_recentlyPlayed.isEmpty && favorites.isEmpty) {
+    if (_recentlyPlayed.isEmpty && favorites.isEmpty && _favoriteArtists.isEmpty) {
       // Cold start: show the available chart/discovery candidates until the
       // user has supplied enough listening signals for personalization.
       _recommendations = List<PlayerTrack>.unmodifiable(
@@ -941,6 +1078,7 @@ class PlayerController extends ChangeNotifier {
     _recommendations = MusicRecommendationEngine.recommend(
       history: _recentlyPlayed,
       favorites: favorites,
+      favoriteArtistNames: _favoriteArtists,
       candidates: candidates.values,
       limit: 24,
     );
@@ -1322,7 +1460,9 @@ class PlayerController extends ChangeNotifier {
     _isFullTrackSource = false;
     _playbackError = null;
     notifyListeners();
-    await _recordRecentlyPlayed(track);
+    // Lyrics and history persistence are both background work. Neither may
+    // hold the audio pipeline before the first audio source starts resolving.
+    unawaited(_recordRecentlyPlayed(track));
     if (request != _audioRequest) return;
     // Queue discovery must not wait for potentially slow stream resolution.
     _ensureUpcoming();
@@ -1440,19 +1580,31 @@ class PlayerController extends ChangeNotifier {
     if (FlowLyApiService.instance.isConfigured) {
       return RadioSources(
         primary: id == null ? null : () => _apiRadio(id),
-        // Search results are cached by the API, so they are always playable.
-        fallbacks: [() => _artistMix(seed)],
+        fallbacks: [
+          // The phone can often reach Deezer when the server cannot.
+          if (id != null) () => _deezerTrackRadio(id),
+          // Search results are cached by the API, so they are always playable.
+          () => _artistMix(seed),
+        ],
       );
     }
     return RadioSources(
       primary: artistId == null ? null : () => _relatedArtistTracks(artistId),
       fallbacks: [
-        if (id != null)
-          () async => (await DeezerService.instance.fetchTrackRadio(id, limit: 25))
-              .map(_fromDeezer)
-              .toList(growable: false),
+        if (id != null) () => _deezerTrackRadio(id),
       ],
     );
+  }
+
+  Future<List<PlayerTrack>> _deezerTrackRadio(int id) async {
+    final rows = await DeezerService.instance
+        .fetchTrackRadio(id, limit: 25)
+        .timeout(const Duration(seconds: 12));
+    return rows.asMap().entries.map((entry) => _fromDeezer(
+      entry.value,
+      recommendationAffinity:
+          (1 - entry.key / rows.length).clamp(0.0, 1.0).toDouble(),
+    )).toList(growable: false);
   }
 
   Future<List<PlayerTrack>> _apiRadio(int id) async {
@@ -1616,37 +1768,53 @@ class PlayerController extends ChangeNotifier {
     if (!FlowLyApiService.instance.isConfigured) return;
     try {
       await FlowLyApiService.instance.initializeAnonymous();
-      await FlowLyApiService.instance.flushEvents();
+      // Upload the event backlog separately; it must not sit in front of the
+      // first recommendations request during startup.
+      unawaited(
+        FlowLyApiService.instance.flushEvents().catchError((Object _) {}),
+      );
       await _loadRemoteRecommendations();
     } catch (_) {
-      // Local recommendations remain available while the backend is offline.
+      // Local and provider-radio recommendations remain available offline.
     }
   }
 
   Future<void> _loadRemoteRecommendations() async {
     if (!FlowLyApiService.instance.isConfigured) return;
+
+    var rows = <Map<String, dynamic>>[];
     try {
-      final rows = await FlowLyApiService.instance.fetchRecommendationFeed(limit: 40);
-      if (rows.isEmpty) return;
-      final mapped = rows.asMap().entries.map((entry) =>
-        _fromApiTrack(entry.value, recommendationAffinity:
-          (1 - entry.key / rows.length).clamp(0.0, 1.0).toDouble())
-      ).whereType<PlayerTrack>().toList(growable: false);
-      if (mapped.isEmpty) return;
-      // The API has already ranked the complete current feed for this
-      // profile and language. Replace the previous server snapshot instead
-      // of retaining stale candidates from an older (e.g. global/Western) feed.
-      // Otherwise old cached tracks can keep a high recommendationAffinity
-      // and outrank the fresh regional recommendations.
-      _recommendationCandidates
-        ..clear()
-        ..addAll(mapped.take(120));
-      _refreshRecommendations();
-      notifyListeners();
-      unawaited(_cacheRecommendationCandidates());
+      rows = await FlowLyApiService.instance
+          .fetchRecommendationFeed(limit: 40)
+          .timeout(const Duration(seconds: 20));
     } catch (_) {
-      // Preserve cached/local recommendations if the API cannot be reached.
+      // A failed personal feed must not suppress the discovery fallback.
     }
+
+    // New/anonymous profiles may have no personal feed yet. Also use this
+    // endpoint when the personalized route is unavailable, not only on [].
+    if (rows.isEmpty) {
+      try {
+        rows = await FlowLyApiService.instance
+            .fetchDiscoverFeed(limit: 40)
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {
+        // Local provider-radio candidates remain available.
+      }
+    }
+    if (rows.isEmpty) return;
+
+    final mapped = rows.asMap().entries.map((entry) =>
+      _fromApiTrack(entry.value, recommendationAffinity:
+        (1 - entry.key / rows.length).clamp(0.0, 1.0).toDouble())
+    ).whereType<PlayerTrack>().toList(growable: false);
+    if (mapped.isEmpty) return;
+    _recommendationCandidates
+      ..clear()
+      ..addAll(mapped.take(120));
+    _refreshRecommendations();
+    notifyListeners();
+    unawaited(_cacheRecommendationCandidates());
   }
 
   Future<void> _playNextFromQueue({bool automatic = false}) async {

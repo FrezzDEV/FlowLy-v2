@@ -14,10 +14,10 @@ class SearchScreen extends StatefulWidget {
   const SearchScreen({super.key});
 
   @override
-  State<SearchScreen> createState() => _SearchScreenState();
+  State<SearchScreen> createState() => SearchScreenState();
 }
 
-class _SearchScreenState extends State<SearchScreen> {
+class SearchScreenState extends State<SearchScreen> {
   final _controller = TextEditingController();
   final _resultsScrollController = ScrollController();
   Timer? _debounce;
@@ -159,8 +159,20 @@ class _SearchScreenState extends State<SearchScreen> {
     });
   }
 
+  void openArtistFromPlayer(PlayerTrack track) {
+    final artist = <String, dynamic>{
+      'name': track.artist,
+      'id': track.deezerArtistId,
+      'picture': track.artistImageUrl ?? track.imageUrl,
+      'picture_medium': track.artistImageUrl ?? track.imageUrl,
+      'picture_big': track.artistImageUrl ?? track.imageUrl,
+    };
+    _openArtist(artist);
+  }
+
   void _openArtist(Map<String, dynamic> artist) {
     _debounce?.cancel();
+    unawaited(_player.recordSearchedArtist(artist));
     _request++;
     setState(() {
       _artistBeforeAlbum = null;
@@ -213,6 +225,36 @@ class _SearchScreenState extends State<SearchScreen> {
       _searchMode = _SearchMode.artists;
     });
     if (_controller.text.trim().isNotEmpty) _search(_controller.text);
+  }
+
+  /// Returns the Search tab to its saved listening/search history.
+  void showHistory() {
+    _debounce?.cancel();
+    _request++;
+    _controller.clear();
+    setState(() {
+      _openedArtist = null;
+      _openedAlbum = null;
+      _artistBeforeAlbum = null;
+      _searchMode = _SearchMode.tracks;
+      _results = const [];
+      _artistResults = const [];
+      _albumResults = const [];
+      _activeQuery = '';
+      _offset = 0;
+      _hasMore = false;
+      _loadingMore = false;
+      _loading = false;
+      _error = null;
+    });
+  }
+
+  bool handleSystemBack() {
+    if (_openedArtist != null || _openedAlbum != null || _controller.text.isNotEmpty) {
+      showHistory();
+      return true;
+    }
+    return false;
   }
 
   void _closeAlbum() {
@@ -336,56 +378,87 @@ class _SearchScreenState extends State<SearchScreen> {
         albumTrackCount: item.albumTrackCount,
       );
 
-  Widget _trackTile(PlayerTrack track, {bool searched = false}) => ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: ClipRRect(
-          borderRadius: BorderRadius.circular(9),
-          child: track.imageUrl == null
-              ? const SizedBox(
+  Widget _trackTile(
+    PlayerTrack track, {
+    bool searched = false,
+    bool removeFromHistory = false,
+  }) {
+    final tile = ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(9),
+        child: track.imageUrl == null
+            ? const SizedBox(
+                width: 50,
+                height: 50,
+                child: ColoredBox(
+                  color: Color(0xFF252830),
+                  child: Icon(Icons.music_note_rounded),
+                ),
+              )
+            : CachedNetworkImage(
+                imageUrl: track.imageUrl!,
+                width: 50,
+                height: 50,
+                memCacheWidth: 150,
+                fit: BoxFit.cover,
+                placeholder: (_, __) => const SizedBox(
                   width: 50,
                   height: 50,
                   child: ColoredBox(
                     color: Color(0xFF252830),
                     child: Icon(Icons.music_note_rounded),
                   ),
-                )
-              : CachedNetworkImage(
-                  imageUrl: track.imageUrl!,
+                ),
+                errorWidget: (_, __, ___) => const SizedBox(
                   width: 50,
                   height: 50,
-                  memCacheWidth: 150,
-                  fit: BoxFit.cover,
-                  placeholder: (_, __) => const SizedBox(
-                    width: 50,
-                    height: 50,
-                    child: ColoredBox(
-                      color: Color(0xFF252830),
-                      child: Icon(Icons.music_note_rounded),
-                    ),
-                  ),
-                  errorWidget: (_, __, ___) => const SizedBox(
-                    width: 50,
-                    height: 50,
-                    child: ColoredBox(
-                      color: Color(0xFF252830),
-                      child: Icon(Icons.music_note_rounded),
-                    ),
+                  child: ColoredBox(
+                    color: Color(0xFF252830),
+                    child: Icon(Icons.music_note_rounded),
                   ),
                 ),
-        ),
-        title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white54),
-        ),
-        onTap: () async {
-          if (searched) unawaited(_player.recordSelectedSearchTrack(track));
-          await _player.playTrack(track);
-        },
-        trailing: const Icon(Icons.play_arrow_rounded),
-      );
+              ),
+      ),
+      title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(color: Colors.white54),
+      ),
+      onTap: () async {
+        if (searched) unawaited(_player.recordSelectedSearchTrack(track));
+        await _player.playTrack(track);
+      },
+      trailing: const Icon(Icons.play_arrow_rounded),
+    );
+    if (!searched && !removeFromHistory) return tile;
+
+    final key = track.deezerId?.toString() ?? '${track.title}|${track.artist}';
+    return Dismissible(
+      key: ValueKey('search-result:$key'),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 22),
+        color: Colors.red.withValues(alpha: .18),
+        child: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+      ),
+      onDismissed: (_) {
+        if (removeFromHistory) {
+          unawaited(_player.removeSelectedSearchTrack(track));
+        } else {
+          setState(() {
+            _results.removeWhere((item) =>
+                item.id == track.deezerId ||
+                (item.title == track.title && item.artist == track.artist));
+          });
+        }
+      },
+      child: tile,
+    );
+  }
 
   Widget _modeChip(String label, _SearchMode mode) => Padding(
         padding: const EdgeInsets.only(right: 8),
@@ -605,6 +678,63 @@ class _SearchScreenState extends State<SearchScreen> {
                   Expanded(
                     child: ListView(
                       children: [
+                        if (_player.recentSearchedArtists.isNotEmpty) ...[
+                          const Text(
+                            'Недавно открытые исполнители',
+                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 6),
+                          for (final artist in _player.recentSearchedArtists)
+                            Dismissible(
+                              key: ValueKey('searched-artist:${artist['id'] ?? artist['name']}'),
+                              direction: DismissDirection.endToStart,
+                              background: Container(
+                                alignment: Alignment.centerRight,
+                                padding: const EdgeInsets.only(right: 22),
+                                color: Colors.red.withValues(alpha: .18),
+                                child: const Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+                              ),
+                              onDismissed: (_) => unawaited(_player.removeSearchedArtist(artist)),
+                              child: ListTile(
+                                contentPadding: EdgeInsets.zero,
+                                leading: ClipOval(
+                                  child: (artist['picture'] ?? '').toString().isEmpty
+                                      ? const SizedBox(
+                                          width: 48,
+                                          height: 48,
+                                          child: ColoredBox(
+                                            color: Color(0xFF252830),
+                                            child: Icon(Icons.person_outline_rounded, color: Colors.white70),
+                                          ),
+                                        )
+                                      : CachedNetworkImage(
+                                          imageUrl: artist['picture'].toString(),
+                                          width: 48,
+                                          height: 48,
+                                          fit: BoxFit.cover,
+                                          placeholder: (_, __) => const SizedBox(
+                                            width: 48,
+                                            height: 48,
+                                            child: ColoredBox(color: Color(0xFF252830)),
+                                          ),
+                                          errorWidget: (_, __, ___) => const SizedBox(
+                                            width: 48,
+                                            height: 48,
+                                            child: ColoredBox(
+                                              color: Color(0xFF252830),
+                                              child: Icon(Icons.person_outline_rounded, color: Colors.white70),
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                                title: Text((artist['name'] ?? '').toString()),
+                                subtitle: const Text('Исполнитель', style: TextStyle(color: Colors.white54)),
+                                trailing: const Icon(Icons.north_west_rounded, color: Colors.white38, size: 18),
+                                onTap: () => _openArtist(artist),
+                              ),
+                            ),
+                          const SizedBox(height: 12),
+                        ],
                         if (_player.recentSearchQueries.isNotEmpty) ...[
                           Row(
                             children: [
@@ -638,9 +768,10 @@ class _SearchScreenState extends State<SearchScreen> {
                           const Text('Выбранные из поиска', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
                           const SizedBox(height: 8),
                           for (final track in _player.recentSearchTracks)
-                            _trackTile(track),
+                            _trackTile(track, removeFromHistory: true),
                         ],
                         if (_player.recentSearchQueries.isEmpty &&
+                            _player.recentSearchedArtists.isEmpty &&
                             _player.recentSearchTracks.isEmpty)
                           const Padding(
                             padding: EdgeInsets.only(top: 80),
@@ -697,13 +828,7 @@ class _SearchScreenState extends State<SearchScreen> {
                           title: Text((item['name'] ?? '').toString()),
                           subtitle: const Text('Исполнитель', style: TextStyle(color: Colors.white54)),
                           trailing: const Icon(Icons.chevron_right_rounded),
-                          onTap: () {
-                            final artistName = (item['name'] ?? '').toString().trim();
-                            if (artistName.isNotEmpty) {
-                              unawaited(_player.recordSearchQuery(artistName));
-                            }
-                            _openArtist(item);
-                          },
+                          onTap: () => _openArtist(item),
                         );
                       },
                     ),
