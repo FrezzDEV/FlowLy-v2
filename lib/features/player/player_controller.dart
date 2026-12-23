@@ -482,6 +482,7 @@ class PlayerController extends ChangeNotifier {
     _favoriteArtists
       ..clear()
       ..addAll(updated);
+    _refreshRecommendations();
     notifyListeners();
     try {
       final preferences = await SharedPreferences.getInstance();
