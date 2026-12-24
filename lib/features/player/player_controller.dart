@@ -14,6 +14,8 @@ import '../../core/data/deezer/deezer_service.dart';
 import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/newpipe/newpipe_stream_service.dart';
 import '../../core/data/lastfm/lastfm_service.dart';
+import '../../core/data/providers/audius/audius_provider.dart';
+import '../../core/data/providers/common/stream_provider.dart';
 import 'favorite_artists.dart';
 import 'radio_queue.dart';
 import 'stream_resolver.dart';
@@ -291,6 +293,11 @@ class PlayerController extends ChangeNotifier {
   final FavoriteArtistPool _artistPool = FavoriteArtistPool();
   final Set<String> _excludedTags = <String>{};
   final Set<String> _disliked = <String>{};
+
+  /// Tried after YouTube, in this order.
+  final List<StreamProvider> _backupProviders = <StreamProvider>[
+    AudiusProvider(),
+  ];
 
   /// Tracks no source could play, for the current queue only.
   final Set<String> _unavailable = <String>{};
@@ -2516,9 +2523,8 @@ class PlayerController extends ChangeNotifier {
         // A source counts only once the player has really opened its stream.
         await openFirstPlayable(
           _videoIdCandidates(track),
-          (videoId) async {
-            final url =
-                await NewPipeStreamService.instance.resolveAudioUrl(videoId);
+          (candidate) async {
+            final url = await _streamUrlFor(candidate);
             if (request != _audioRequest) return;
             _streamResolvedAt = DateTime.now();
             await _applyAudioSource(
@@ -2527,6 +2533,7 @@ class PlayerController extends ChangeNotifier {
             );
           },
           isCancelled: () => request != _audioRequest,
+          maxAttempts: 4,
         );
         if (request != _audioRequest) return;
       } catch (error) {
@@ -2565,6 +2572,17 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Candidates are YouTube video IDs or "provider:id".
+  Future<String> _streamUrlFor(String candidate) async {
+    for (final provider in _backupProviders) {
+      final prefix = '${provider.name}:';
+      if (candidate.startsWith(prefix)) {
+        return provider.streamUrl(candidate.substring(prefix.length));
+      }
+    }
+    return NewPipeStreamService.instance.resolveAudioUrl(candidate);
+  }
+
   /// The server's match first, then other exact matches from search.
   Stream<String> _videoIdCandidates(PlayerTrack track) async* {
     Object? failure;
@@ -2578,7 +2596,20 @@ class PlayerController extends ChangeNotifier {
     for (final videoId in matches) {
       yield videoId;
     }
-    if (failure != null && matches.isEmpty) throw failure;
+    var found = matches.isNotEmpty;
+    final query = TrackQuery(
+      title: track.title,
+      artist: track.artist,
+      duration: track.duration,
+    );
+    for (final provider in _backupProviders) {
+      if (!provider.isEnabled) continue;
+      for (final id in await provider.find(query)) {
+        found = true;
+        yield '${provider.name}:$id';
+      }
+    }
+    if (failure != null && !found) throw failure;
   }
 
   Future<void> _refreshStreamAfterError() async {
