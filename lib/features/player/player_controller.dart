@@ -16,6 +16,7 @@ import '../../core/data/newpipe/newpipe_stream_service.dart';
 import '../../core/data/lastfm/lastfm_service.dart';
 import '../../core/data/providers/audius/audius_provider.dart';
 import '../../core/data/providers/common/stream_provider.dart';
+import '../library/playlist_import.dart';
 import 'favorite_artists.dart';
 import 'radio_queue.dart';
 import 'stream_resolver.dart';
@@ -1430,6 +1431,115 @@ class PlayerController extends ChangeNotifier {
     return playlist;
   }
 
+
+  /// Creates a playlist from a Deezer link or a pasted track list.
+  Future<({String name, int added, List<String> missing})> importPlaylist(
+    String input, {
+    String name = '',
+    void Function(int done, int total)? onProgress,
+  }) async {
+    var title = name.trim();
+    final found = <PlayerTrack>[];
+    final missing = <String>[];
+
+    var playlistId = deezerPlaylistId(input);
+    final short = deezerShortLink(input);
+    if (playlistId == null && short != null) {
+      playlistId = await _followShortLink(short);
+      if (playlistId == null) {
+        throw const FormatException(
+          'Не удалось открыть короткую ссылку. Вставьте полную ссылку на плейлист.',
+        );
+      }
+    }
+
+    if (playlistId != null) {
+      final playlist = await DeezerService.instance.fetchPlaylist(playlistId);
+      if (title.isEmpty) title = playlist.title;
+      found.addAll(playlist.tracks.map(_fromDeezer));
+    } else {
+      final entries = parseTrackList(input);
+      if (entries.isEmpty) {
+        throw const FormatException(
+          'Нужна ссылка на плейлист Deezer, CSV или строки «Артист - Название».',
+        );
+      }
+      // A few at a time, so that the server is not flooded.
+      for (var start = 0; start < entries.length; start += 4) {
+        final batch = entries.skip(start).take(4).toList();
+        final matches = await Future.wait(batch.map(_findImported));
+        for (var i = 0; i < batch.length; i++) {
+          final match = matches[i];
+          if (match == null) {
+            missing.add('${batch[i].artist} - ${batch[i].title}');
+          } else {
+            found.add(match);
+          }
+        }
+        onProgress?.call(start + batch.length, entries.length);
+      }
+    }
+
+    if (found.isEmpty) {
+      throw const FormatException('Ни одного трека не найдено.');
+    }
+    if (title.isEmpty) title = 'Импорт';
+    final playlist = await createPlaylist(title);
+    var added = 0;
+    for (final track in found) {
+      if (await addTrackToPlaylist(playlist.id, track)) added++;
+    }
+    return (name: playlist.name, added: added, missing: missing);
+  }
+
+  Future<PlayerTrack?> _findImported(ImportEntry entry) async {
+    final query = '${entry.artist.split(RegExp(r'[,;]')).first} - ${entry.title}';
+    bool matches(PlayerTrack track) =>
+        isSameSong(entry, track.title, track.artist);
+
+    try {
+      final rows = await DeezerService.instance.searchTracks(query, limit: 10);
+      for (final track in rows.map(_fromDeezer)) {
+        if (matches(track)) return track;
+      }
+    } catch (_) {
+      // Try the FlowLy search below.
+    }
+    if (!FlowLyApiService.instance.isConfigured) return null;
+    try {
+      final rows = await FlowLyApiService.instance
+          .searchTracks(query)
+          .timeout(const Duration(seconds: 15));
+      for (final track in rows.map(_fromApiTrack).whereType<PlayerTrack>()) {
+        if (matches(track)) return track;
+      }
+    } catch (_) {
+      // Reported to the user as not found.
+    }
+    return null;
+  }
+
+  Future<int?> _followShortLink(Uri link) async {
+    final client = http.Client();
+    try {
+      var current = link;
+      for (var hop = 0; hop < 4; hop++) {
+        final request = http.Request('GET', current)..followRedirects = false;
+        final response =
+            await client.send(request).timeout(const Duration(seconds: 12));
+        final location = response.headers['location'];
+        if (location == null) return null;
+        final id = deezerPlaylistId(Uri.decodeFull(location));
+        if (id != null) return id;
+        current = current.resolve(location);
+      }
+      return null;
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
 
   bool isAlbumSaved(int albumId) =>
       _playlists.any((playlist) => playlist.id == 'saved_album_$albumId');

@@ -132,6 +132,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     await showCreatePlaylistDialog(context);
                   },
                 ),
+                _LibraryRow(
+                  Icons.playlist_add_check_rounded,
+                  const Color(0xFF34383F),
+                  'Перенести плейлист',
+                  'Из Deezer, Spotify и других сервисов',
+                  useSkeletonWhenNoImage: false,
+                  onTap: () => showImportPlaylistDialog(context),
+                ),
                 const SizedBox(height: 20),
                 Row(
                   children: [

@@ -26,6 +26,114 @@ Future<MusicPlaylist?> showCreatePlaylistDialog(
   );
 }
 
+Future<void> showImportPlaylistDialog(BuildContext context) =>
+    showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      builder: (_) => const _ImportPlaylistDialog(),
+    );
+
+class _ImportPlaylistDialog extends StatefulWidget {
+  const _ImportPlaylistDialog();
+
+  @override
+  State<_ImportPlaylistDialog> createState() => _ImportPlaylistDialogState();
+}
+
+class _ImportPlaylistDialogState extends State<_ImportPlaylistDialog> {
+  final TextEditingController _input = TextEditingController();
+  final TextEditingController _name = TextEditingController();
+  bool _busy = false;
+  String? _message;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _import() async {
+    setState(() {
+      _busy = true;
+      _message = 'Ищем треки…';
+    });
+    String message;
+    try {
+      final result = await PlayerController.instance.importPlaylist(
+        _input.text,
+        name: _name.text,
+        onProgress: (done, total) {
+          if (mounted) setState(() => _message = 'Найдено: $done из $total…');
+        },
+      );
+      message = 'Плейлист «${result.name}»: добавлено ${result.added}.';
+      if (result.missing.isNotEmpty) {
+        message += '\nНе найдено (${result.missing.length}):\n'
+            '${result.missing.join('\n')}';
+      }
+    } on FormatException catch (error) {
+      message = error.message;
+    } catch (_) {
+      message = 'Не удалось импортировать. Проверьте сеть и ссылку.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _message = message;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Перенести плейлист'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _input,
+                minLines: 3,
+                maxLines: 6,
+                enabled: !_busy,
+                decoration: const InputDecoration(
+                  hintText:
+                      'Ссылка на плейлист Deezer, CSV или строки «Артист - Название»',
+                  hintMaxLines: 3,
+                ),
+              ),
+              TextField(
+                controller: _name,
+                enabled: !_busy,
+                decoration: const InputDecoration(
+                  hintText: 'Название (необязательно)',
+                ),
+              ),
+              if (_message != null) ...[
+                const SizedBox(height: 16),
+                Text(_message!),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Закрыть'),
+        ),
+        TextButton(
+          onPressed: _busy ? null : _import,
+          child: const Text('Перенести'),
+        ),
+      ],
+    );
+  }
+}
+
 class _CreatePlaylistDialog extends StatefulWidget {
   const _CreatePlaylistDialog();
 

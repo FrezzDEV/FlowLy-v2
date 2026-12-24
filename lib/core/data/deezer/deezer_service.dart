@@ -213,6 +213,37 @@ class DeezerService {
   Future<List<Map<String, dynamic>>> fetchRelatedArtists(int artistId, {int limit = 12}) =>
       _fetchCatalogItems('/artist/$artistId/related', {'limit': '$limit'});
 
+  /// A public playlist, read straight from Deezer without signing in.
+  Future<({String title, List<DeezerTrackData> tracks})> fetchPlaylist(
+    int playlistId, {
+    int limit = 500,
+  }) async {
+    Future<Map<String, dynamic>> read(String path,
+        [Map<String, String> query = const {}]) async {
+      final decoded = jsonDecode(await _fetchDirectBody(path, query));
+      if (decoded is! Map<String, dynamic> || decoded['error'] != null) {
+        throw const DeezerApiException('Плейлист недоступен или закрыт');
+      }
+      return decoded;
+    }
+
+    final details = await read('/playlist/$playlistId');
+    final tracks = <DeezerTrackData>[];
+    while (tracks.length < limit) {
+      final body = await _fetchDirectBody('/playlist/$playlistId/tracks', {
+        'limit': '100',
+        'index': '${tracks.length}',
+      });
+      final page = _parseTrackList(body);
+      tracks.addAll(page);
+      if (page.isEmpty || jsonDecode(body)['next'] == null) break;
+    }
+    return (
+      title: (details['title'] ?? 'Deezer').toString(),
+      tracks: tracks.take(limit).toList(),
+    );
+  }
+
   Future<List<DeezerTrackData>> fetchArtistTracks(int artistId, {int limit = 25}) async {
     final body = await _fetchDirectBody('/artist/$artistId/top', {
       'limit': '$limit',
