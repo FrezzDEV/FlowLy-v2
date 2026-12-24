@@ -1724,8 +1724,8 @@ class PlayerController extends ChangeNotifier {
   Future<void> playTrack(PlayerTrack track, {List<PlayerTrack>? queue}) async {
     // Choosing a track by hand always gives it another chance.
     _unavailable.remove(trackTextKey(track));
+    // A track chosen by hand stays selected even if it fails to load.
     await _playTrack(track, preserveQueue: false, context: queue);
-    await _skipUnavailable(track);
   }
 
   Future<void> _playTrack(
@@ -2236,6 +2236,27 @@ class PlayerController extends ChangeNotifier {
     await _skipUnavailable(target);
   }
 
+  List<PlayerTrack> get _downloadedTracks => [
+        for (final item
+            in playlistById(downloadsPlaylistId)?.tracks ??
+                const <PlayerTrack>[])
+          if (item.localAudioPath != null) item,
+      ];
+
+  /// Without a network the queue continues with downloaded tracks.
+  Future<void> _playDownloadedInstead(PlayerTrack failed) async {
+    var offline = uniqueTracks(
+      _downloadedTracks,
+      exclude: [failed, ..._previousTracks.reversed.take(20)],
+    );
+    if (offline.isEmpty) {
+      offline = uniqueTracks(_downloadedTracks, exclude: [failed]);
+    }
+    if (offline.isEmpty) return;
+    _playQueue = [failed, ...offline];
+    await _playTrack(offline.first, preserveQueue: true, recordHistory: false);
+  }
+
   /// Moves on while no source can play [track]. Offline errors stop here, so
   /// that the queue is not thrown away.
   Future<void> _skipUnavailable(PlayerTrack track) async {
@@ -2249,8 +2270,11 @@ class PlayerController extends ChangeNotifier {
       if (!_sameTrack(_currentTrack, failed) ||
           _hasAudioSource ||
           _isResolvingTrack ||
-          error == null ||
-          isNetworkError(error)) {
+          error == null) {
+        return;
+      }
+      if (isNetworkError(error)) {
+        await _playDownloadedInstead(failed);
         return;
       }
       _unavailable.add(trackTextKey(failed));
@@ -2355,9 +2379,8 @@ class PlayerController extends ChangeNotifier {
       // Resolve and buffer the next track into temporary cache, not the
       // user's Downloads playlist. The file is promoted to the active player
       // when the user advances to that track.
-      final videoId = await FlowLyApiService.instance
-          .resolveYouTubeVideoId(next.deezerId!);
-      if (!_sameTrack(_currentTrack, current)) return;
+      final videoId = await _videoIdCandidates(next).first;
+      if (!_sameTrack(_currentTrack, current) || videoId.contains(':')) return;
       final stream =
           await NewPipeStreamService.instance.resolveAudioStream(videoId);
       if (!_sameTrack(_currentTrack, current)) return;
@@ -2496,11 +2519,18 @@ class PlayerController extends ChangeNotifier {
     _activeDownloads[key] = client;
     File? partialFile;
     try {
-      final videoId = await FlowLyApiService.instance.resolveYouTubeVideoId(id);
-      if (!_activeDownloads.containsKey(key)) {
-        throw StateError('Загрузка отменена.');
-      }
-      final stream = await NewPipeStreamService.instance.resolveAudioStream(videoId);
+      ResolvedAudioStream? resolved;
+      await openFirstPlayable(
+        _videoIdCandidates(track),
+        (candidate) async {
+          if (candidate.contains(':')) throw StateError('not downloadable');
+          resolved = await NewPipeStreamService.instance
+              .resolveAudioStream(candidate);
+        },
+        isCancelled: () => !_activeDownloads.containsKey(key),
+      );
+      final stream = resolved;
+      if (stream == null) throw StateError('Загрузка отменена.');
       if (!_activeDownloads.containsKey(key)) {
         throw StateError('Загрузка отменена.');
       }
@@ -2593,6 +2623,51 @@ class PlayerController extends ChangeNotifier {
     return failures;
   }
 
+  static const int offlineBatch = 30;
+  bool _savingOffline = false;
+  String? _offlineStatus;
+
+  bool get isSavingOffline => _savingOffline;
+  String? get offlineStatus => _offlineStatus;
+
+  void cancelOfflineDownload() => _savingOffline = false;
+
+  /// Downloads recommendations ahead of time into "Downloads".
+  Future<void> downloadRecommendations({int count = offlineBatch}) async {
+    if (_savingOffline) return;
+    _savingOffline = true;
+    _offlineStatus = 'Подбираем треки…';
+    notifyListeners();
+    final candidates = uniqueTracks(
+      [
+        ..._recommendations,
+        ..._artistPool.tracks,
+        ..._recommendationCandidates,
+        ..._artistPool.related,
+      ].where((item) => item.deezerId != null && _isRecommendable(item)),
+      exclude: _downloadedTracks,
+    );
+    var saved = 0;
+    var networkFailures = 0;
+    for (final track in candidates) {
+      if (!_savingOffline || saved >= count || networkFailures >= 3) break;
+      _offlineStatus = 'Скачано $saved из $count · нажмите, чтобы остановить';
+      notifyListeners();
+      try {
+        await downloadTrack(track);
+        saved++;
+        networkFailures = 0;
+      } catch (error) {
+        if (isNetworkError(error.toString())) networkFailures++;
+      }
+    }
+    _savingOffline = false;
+    _offlineStatus = saved == 0
+        ? 'Ничего не скачано. Проверьте сеть и повторите.'
+        : 'Скачано $saved. Ищите их в «Скачанных».';
+    notifyListeners();
+  }
+
   Future<void> _applyAudioSource(
     int request,
     Future<void> Function() apply,
@@ -2613,25 +2688,34 @@ class PlayerController extends ChangeNotifier {
   /// ID (for example while Deezer refuses requests from the server).
   Future<List<String>> _findVideoIds(PlayerTrack track) async {
     final matches = <String>[];
-    try {
-      final rows = await FlowLyApiService.instance.searchTracks(
-        '${primaryArtist(track.artist)} ${track.title}',
-      );
-      final wanted = normalizeTrackText(track.title);
-      for (final row in rows) {
-        final videoId = row['videoId']?.toString() ?? '';
-        final found = _fromApiTrack(row);
-        if (found == null || videoId.length != 11) continue;
-        final difference =
-            (found.duration.inSeconds - track.duration.inSeconds).abs();
-        if (normalizeTrackText(found.title) == wanted &&
-            artistMatches(found.artist, primaryArtist(track.artist)) &&
-            (track.duration == Duration.zero || difference <= 7)) {
-          matches.add(videoId);
+    // Some songs are only found by their name alone.
+    for (final query in [
+      '${primaryArtist(track.artist)} ${track.title}',
+      track.title,
+    ]) {
+      try {
+        final rows = await FlowLyApiService.instance
+            .searchTracks(query)
+            .timeout(const Duration(seconds: 12));
+        for (final row in rows) {
+          final videoId = row['videoId']?.toString() ?? '';
+          final found = _fromApiTrack(row);
+          if (found == null || videoId.length != 11) continue;
+          if (isSameRecording(
+            title: found.title,
+            artist: found.artist,
+            duration: found.duration,
+            wantedTitle: track.title,
+            wantedArtist: track.artist,
+            wantedDuration: track.duration,
+          )) {
+            matches.add(videoId);
+          }
         }
+      } catch (_) {
+        // Report the original stream error instead.
       }
-    } catch (_) {
-      // Report the original stream error instead.
+      if (matches.isNotEmpty) break;
     }
     return matches;
   }

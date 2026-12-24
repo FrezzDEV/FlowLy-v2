@@ -133,6 +133,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   },
                 ),
                 _LibraryRow(
+                  Icons.download_for_offline_rounded,
+                  const Color(0xFF34383F),
+                  'Скачать рекомендации',
+                  controller.offlineStatus ?? 'Запас музыки для офлайна',
+                  useSkeletonWhenNoImage: false,
+                  onTap: () => controller.isSavingOffline
+                      ? controller.cancelOfflineDownload()
+                      : controller.downloadRecommendations(),
+                ),
+                _LibraryRow(
                   Icons.playlist_add_check_rounded,
                   const Color(0xFF34383F),
                   'Перенести плейлист',

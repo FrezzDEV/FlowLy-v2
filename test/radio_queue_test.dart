@@ -243,15 +243,42 @@ void main() {
       expect(current(), 9000);
     });
 
-    test('several unavailable tracks are skipped, also by hand', () async {
-      broken.addAll([9100, 9101, 9102, 9103, 9104]);
+    test('several unavailable tracks are skipped on Next', () async {
+      broken.addAll([9101, 9102, 9103, 9104]);
       player.debugRadioSources = (_) => only(() async => tracks(9101, 7));
 
       await player.playTrack(track(9100));
       await settle();
+      await player.handleTrackCompleted();
+      await settle();
 
       expect(current(), 9105);
-      expect(ids(), [9105, 9106, 9107]);
+    });
+
+    test('a track chosen by hand is not skipped', () async {
+      broken.add(9150);
+      player.debugRadioSources = (_) => only(() async => tracks(9151, 6));
+
+      await player.playTrack(track(9150));
+      await settle();
+
+      expect(current(), 9150);
+    });
+
+    test('only the same recording replaces a Deezer track', () {
+      bool same(String title, String artist, int seconds) => isSameRecording(
+            title: title,
+            artist: artist,
+            duration: Duration(seconds: seconds),
+            wantedTitle: 'Тает лёд (feat. X)',
+            wantedArtist: 'Грибы',
+            wantedDuration: const Duration(seconds: 200),
+          );
+
+      expect(same('Грибы - Тает лёд', 'Грибы', 203), isTrue);
+      expect(same('Тает лёд', 'Griby', 201), isTrue);
+      expect(same('Тает лёд', 'Griby', 215), isFalse);
+      expect(same('Тает лёд (Remix)', 'Грибы', 200), isFalse);
     });
 
     test('an offline error keeps the queue', () async {

@@ -133,3 +133,37 @@ Future<void> collectRadio({
   }
   if (first != null) await first;
 }
+
+final RegExp _credits = RegExp(
+  r'\s*[\(\[]\s*(feat|ft|prod|with|при уч)\b[^\)\]]*[\)\]]|\s+(feat\.|ft\.|prod\. by)\s.*$',
+  caseSensitive: false,
+);
+final RegExp _cyrillic = RegExp('[а-яё]', caseSensitive: false);
+
+/// Whether a search result is the wanted recording. Featured and producer
+/// credits are ignored; remixes and live versions still differ.
+bool isSameRecording({
+  required String title,
+  required String artist,
+  required Duration duration,
+  required String wantedTitle,
+  required String wantedArtist,
+  required Duration wantedDuration,
+}) {
+  String clean(String value, String by) => normalizeTrackText(value
+      .replaceAll(_credits, '')
+      .replaceFirst(
+        RegExp('^\\s*${RegExp.escape(by)}\\s*[-–—]\\s*', caseSensitive: false),
+        '',
+      ));
+
+  final wantedBy = primaryArtist(wantedArtist);
+  if (clean(title, wantedBy) != clean(wantedTitle, wantedBy)) return false;
+  final difference = (duration.inSeconds - wantedDuration.inSeconds).abs();
+  final timed = wantedDuration != Duration.zero && duration != Duration.zero;
+  if (artistMatches(artist, wantedBy)) return !timed || difference <= 7;
+  // The same name written in another alphabet: only a near-exact length.
+  return timed &&
+      difference <= 2 &&
+      _cyrillic.hasMatch(artist) != _cyrillic.hasMatch(wantedBy);
+}

@@ -614,7 +614,9 @@ class FlowLyApiService {
       final transient = response.statusCode == 502 ||
           response.statusCode == 503 ||
           response.statusCode == 504;
-      if (transient && attempt < 2) {
+      // 503 here usually means the server cannot reach Deezer: one retry is
+      // enough before the player looks for the song by name.
+      if (transient && attempt < (response.statusCode == 503 ? 1 : 2)) {
         await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
         continue;
       }

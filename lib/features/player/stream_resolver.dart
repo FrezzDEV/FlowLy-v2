@@ -26,10 +26,11 @@ Future<void> openFirstPlayable(
   throw lastError ?? StateError('no playable source');
 }
 
-/// Errors that say the phone is offline, not that the track is unavailable.
+/// Errors that say the network is down or slow, not that the track is
+/// unavailable. Such a track must not be skipped.
 bool isNetworkError(String error) => RegExp(
       'SocketException|Failed host lookup|UnknownHost|Unable to resolve host|'
       'Network is unreachable|Connection (refused|reset|closed|timed out)|'
-      'TimeoutException',
+      'TimeoutException|NEWPIPE_TIMEOUT|did not resolve|reCAPTCHA|HTTP 50[24]',
       caseSensitive: false,
     ).hasMatch(error);
