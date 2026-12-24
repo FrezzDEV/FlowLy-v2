@@ -2059,6 +2059,10 @@ class PlayerController extends ChangeNotifier {
   /// Moves on while no source can play [track]. Offline errors stop here, so
   /// that the queue is not thrown away.
   Future<void> _skipUnavailable(PlayerTrack track) async {
+    // With no stream source at all, the fault is not in the track.
+    if (debugStartPlayback == null && !FlowLyApiService.instance.isConfigured) {
+      return;
+    }
     var failed = track;
     for (var skipped = 0; skipped < _maxSkips; skipped++) {
       final error = _playbackError;
