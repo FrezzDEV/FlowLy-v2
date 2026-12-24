@@ -10,6 +10,20 @@ void main() {
     expect(deezerShortLink('Слушай: https://link.deezer.com/s/abc'), isNotNull);
   });
 
+  test('YouTube Music playlists are recognised and cleaned', () {
+    expect(
+      youtubePlaylistId(
+          'https://music.youtube.com/playlist?list=PLabcdefghij12&si=x'),
+      'PLabcdefghij12',
+    );
+    expect(youtubePlaylistId('https://youtu.be/abc?t=1'), isNull);
+
+    expect(youtubeEntry('Юморист', 'FACE - Topic'),
+        (artist: 'FACE', title: 'Юморист'));
+    expect(youtubeEntry('Грибы - Тает лёд', 'Some Channel'),
+        (artist: 'Грибы', title: 'Тает лёд'));
+  });
+
   test('an Exportify CSV is read by its headers', () {
     final entries = parseTrackList(
       '"Track URI","Track Name","Artist Name(s)"\n'

@@ -101,7 +101,7 @@ class _ImportPlaylistDialogState extends State<_ImportPlaylistDialog> {
                 enabled: !_busy,
                 decoration: const InputDecoration(
                   hintText:
-                      'Ссылка на плейлист Deezer, CSV или строки «Артист - Название»',
+                      'Ссылка на плейлист YouTube Music или Deezer, CSV или строки «Артист - Название»',
                   hintMaxLines: 3,
                 ),
               ),

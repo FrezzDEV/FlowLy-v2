@@ -226,6 +226,8 @@ jobs:
 
           import org.schabi.newpipe.extractor.MediaFormat
           import org.schabi.newpipe.extractor.NewPipe
+          import org.schabi.newpipe.extractor.Page
+          import org.schabi.newpipe.extractor.playlist.PlaylistInfo
           import org.schabi.newpipe.extractor.ServiceList
           import org.schabi.newpipe.extractor.downloader.Downloader
           import org.schabi.newpipe.extractor.downloader.Request
@@ -279,6 +281,26 @@ jobs:
                   }
               }
 
+              fun fetchPlaylist(playlistId: String, limit: Int): Map<String, Any> {
+                  require(Regex("^[A-Za-z0-9_-]{10,80}$").matches(playlistId)) { "Invalid playlist ID" }
+                  initialize()
+                  val url = "https://www.youtube.com/playlist?list=$playlistId"
+                  val info = PlaylistInfo.getInfo(ServiceList.YouTube, url)
+                  val items = info.relatedItems.toMutableList()
+                  var page = info.nextPage
+                  while (items.size < limit && Page.isValid(page)) {
+                      val more = PlaylistInfo.getMoreItems(ServiceList.YouTube, url, page)
+                      items.addAll(more.items)
+                      page = more.nextPage
+                  }
+                  return mapOf(
+                      "title" to info.name,
+                      "tracks" to items.take(limit).map {
+                          mapOf("title" to it.name, "uploader" to (it.uploaderName ?: ""))
+                      }
+                  )
+              }
+
               fun resolveAudioStream(videoId: String): Map<String, Any> {
                   require(Regex("^[A-Za-z0-9_-]{11}$").matches(videoId)) { "Invalid YouTube video ID" }
                   initialize()
@@ -314,6 +336,19 @@ jobs:
                   super.configureFlutterEngine(flutterEngine)
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.frezzdev.flowly/newpipe")
                       .setMethodCallHandler { call, result ->
+                          if (call.method == "fetchPlaylist") {
+                              val playlistId = call.argument<String>("playlistId") ?: ""
+                              val limit = call.argument<Int>("limit") ?: 500
+                              FlowLyExtractorExecutor.executor.execute {
+                                  try {
+                                      val playlist = FlowLyNewPipe.fetchPlaylist(playlistId, limit)
+                                      Handler(Looper.getMainLooper()).post { result.success(playlist) }
+                                  } catch (error: Throwable) {
+                                      Handler(Looper.getMainLooper()).post { result.error("NEWPIPE_PLAYLIST_FAILED", error.message ?: error.javaClass.name, null) }
+                                  }
+                              }
+                              return@setMethodCallHandler
+                          }
                           if (call.method != "resolveAudioStream") {
                               result.notImplemented()
                               return@setMethodCallHandler

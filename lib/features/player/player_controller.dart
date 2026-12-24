@@ -1453,15 +1453,28 @@ class PlayerController extends ChangeNotifier {
       }
     }
 
+    final youtubeId = youtubePlaylistId(input);
     if (playlistId != null) {
       final playlist = await DeezerService.instance.fetchPlaylist(playlistId);
       if (title.isEmpty) title = playlist.title;
       found.addAll(playlist.tracks.map(_fromDeezer));
     } else {
-      final entries = parseTrackList(input);
+      final List<ImportEntry> entries;
+      if (youtubeId != null) {
+        final playlist =
+            await NewPipeStreamService.instance.fetchPlaylist(youtubeId);
+        if (title.isEmpty) title = playlist.title;
+        entries = [
+          for (final item in playlist.tracks)
+            youtubeEntry(item.title, item.uploader),
+        ];
+      } else {
+        entries = parseTrackList(input);
+      }
       if (entries.isEmpty) {
         throw const FormatException(
-          'Нужна ссылка на плейлист Deezer, CSV или строки «Артист - Название».',
+          'Нужна ссылка на плейлист Deezer или YouTube Music, CSV '
+          'или строки «Артист - Название».',
         );
       }
       // A few at a time, so that the server is not flooded.

@@ -28,6 +28,29 @@ Uri? deezerShortLink(String input) {
   return match == null ? null : Uri.tryParse(match.group(0)!);
 }
 
+String? youtubePlaylistId(String input) => RegExp(
+      r'(?:youtube\.com|youtu\.be)/\S*?[?&]list=([A-Za-z0-9_-]{10,80})',
+      caseSensitive: false,
+    ).firstMatch(input)?.group(1);
+
+/// Artist and title of a playlist item. Music uploads come from an
+/// "Artist - Topic" channel; ordinary videos put "Artist - Title" in the name.
+ImportEntry youtubeEntry(String title, String uploader) {
+  final topic = RegExp(r'\s+-\s+Topic$', caseSensitive: false);
+  final channel = uploader
+      .replaceFirst(topic, '')
+      .replaceFirst(RegExp(r'VEVO$'), '')
+      .trim();
+  final dash = RegExp(r'\s+[-–—]\s+').firstMatch(title);
+  if (!topic.hasMatch(uploader) && dash != null) {
+    return (
+      artist: title.substring(0, dash.start).trim(),
+      title: title.substring(dash.end).trim(),
+    );
+  }
+  return (artist: channel, title: title.trim());
+}
+
 List<String> _csvCells(String line, String separator) {
   final cells = <String>[];
   final cell = StringBuffer();

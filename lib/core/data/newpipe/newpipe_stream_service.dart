@@ -47,6 +47,27 @@ class NewPipeStreamService {
     return ResolvedAudioStream(url: uri.toString(), extension: extension);
   }
 
+  /// A public or unlisted YouTube / YouTube Music playlist.
+  Future<({String title, List<({String title, String uploader})> tracks})>
+      fetchPlaylist(String playlistId, {int limit = 500}) async {
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      'fetchPlaylist',
+      <String, dynamic>{'playlistId': playlistId, 'limit': limit},
+    ).timeout(const Duration(seconds: 90));
+    final rows = result?['tracks'];
+    return (
+      title: (result?['title'] ?? 'YouTube Music').toString(),
+      tracks: [
+        if (rows is List)
+          for (final row in rows.whereType<Map>())
+            (
+              title: (row['title'] ?? '').toString(),
+              uploader: (row['uploader'] ?? '').toString(),
+            ),
+      ],
+    );
+  }
+
   Future<String> resolveAudioUrl(String videoId) async =>
       (await resolveAudioStream(videoId)).url;
 }

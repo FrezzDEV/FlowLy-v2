@@ -136,7 +136,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   Icons.playlist_add_check_rounded,
                   const Color(0xFF34383F),
                   'Перенести плейлист',
-                  'Из Deezer, Spotify и других сервисов',
+                  'Из YouTube Music, Deezer и других',
                   useSkeletonWhenNoImage: false,
                   onTap: () => showImportPlaylistDialog(context),
                 ),
