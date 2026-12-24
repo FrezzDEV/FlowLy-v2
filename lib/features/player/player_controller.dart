@@ -326,6 +326,10 @@ class PlayerController extends ChangeNotifier {
   int _cycleStart = 0;
   static const int _minUpcoming = 3;
   static const int _enoughUpcoming = 5;
+  static const int _instantCount = 6;
+
+  /// Tracks queued from local data until the radio answers.
+  final Set<String> _provisional = <String>{};
 
   /// Test seams: replace the network sources, audio start and retry pause.
   @visibleForTesting
@@ -335,6 +339,8 @@ class PlayerController extends ChangeNotifier {
   Future<String?> Function(PlayerTrack track)? debugStartPlayback;
   @visibleForTesting
   ArtistCatalogLoader? debugArtistLoader;
+  @visibleForTesting
+  List<PlayerTrack>? debugInstantTracks;
   @visibleForTesting
   Duration retryDelay = const Duration(seconds: 2);
   PlaybackRepeatMode _repeatMode = PlaybackRepeatMode.off;
@@ -1641,6 +1647,7 @@ class PlayerController extends ChangeNotifier {
       _queueGeneration++;
       _replayPool.clear();
       _unavailable.clear();
+      _provisional.clear();
       _cycleStart = _previousTracks.length;
       _queueContext = context == null ? null : List<PlayerTrack>.of(context);
       final start = context?.indexWhere((item) => _sameTrack(item, track)) ?? -1;
@@ -1649,6 +1656,7 @@ class PlayerController extends ChangeNotifier {
         if (start >= 0)
           ...uniqueTracks(context!.sublist(start + 1), exclude: [track]),
       ];
+      if (_playQueue.length == 1) _seedQueue(track);
     }
     _progress = 0;
     _isPlaying = false;
@@ -1685,7 +1693,44 @@ class PlayerController extends ChangeNotifier {
 
   void _ensureUpcoming() {
     if (_repeatMode == PlaybackRepeatMode.all && _repeatCycle.length > 1) return;
-    if (_upcomingCount < _minUpcoming) unawaited(_refillQueue());
+    if (_confirmedUpcoming < _minUpcoming) unawaited(_refillQueue());
+  }
+
+  int get _confirmedUpcoming {
+    final index = currentQueueIndex;
+    if (index < 0) return 0;
+    return _playQueue
+        .skip(index + 1)
+        .where((item) => !_provisional.contains(trackTextKey(item)))
+        .length;
+  }
+
+  /// Fills the queue at once from what the phone already knows, so that Next
+  /// works while the radio is still loading.
+  void _seedQueue(PlayerTrack seed) {
+    final List<PlayerTrack> known;
+    if (debugRadioSources != null) {
+      known = debugInstantTracks ?? const <PlayerTrack>[];
+    } else {
+      known = [
+        ..._artistPool.tracks,
+        ..._recommendations,
+        ..._artistPool.related,
+        ..._recommendationCandidates,
+        ...?playlistById(favoritesPlaylistId)?.tracks,
+      ];
+    }
+    final artist = primaryArtist(seed.artist);
+    final ordered = uniqueTracks(
+      known.where(_isRecommendable),
+      exclude: [seed, ..._previousTracks, ..._recentlyPlayed.take(20)],
+    );
+    final picked = [
+      ...ordered.where((item) => creditsArtist(item.artist, artist)).take(3),
+      ...ordered.where((item) => !creditsArtist(item.artist, artist)),
+    ].take(_instantCount).toList();
+    _provisional.addAll(picked.map(trackTextKey));
+    _playQueue = [..._playQueue, ...picked];
   }
 
   /// Extends the current queue. Only one refill runs per queue at a time.
@@ -1710,7 +1755,9 @@ class PlayerController extends ChangeNotifier {
         },
         isSatisfied: () =>
             generation != _queueGeneration ||
-            _upcomingCount >= _enoughUpcoming,
+            _confirmedUpcoming >= _enoughUpcoming,
+        // The phone's own radio starts almost together with the server's.
+        headStart: const Duration(milliseconds: 500),
       );
       if (generation != _queueGeneration || _upcomingCount > 0) return;
       // Every remote source came back empty: try locally cached metadata, then
@@ -1732,10 +1779,21 @@ class PlayerController extends ChangeNotifier {
   void _appendRecommendations(List<PlayerTrack> batch) {
     final heard = [..._previousTracks, ..._recentlyPlayed];
     final allowed = batch.where(_isRecommendable).toList(growable: false);
+    // Real recommendations replace the stand-ins that have not started yet.
+    final index = currentQueueIndex;
+    final kept = [
+      for (var i = 0; i < _playQueue.length; i++)
+        if (i <= index || !_provisional.contains(trackTextKey(_playQueue[i])))
+          _playQueue[i],
+    ];
     final fresh = uniqueTracks(
       allowed,
-      exclude: [_currentTrack, ..._playQueue, ...heard],
+      exclude: [_currentTrack, ...kept, ...heard],
     );
+    if (fresh.isNotEmpty) {
+      _playQueue = kept;
+      _provisional.clear();
+    }
     final justPlayed = _previousTracks.reversed.take(10).toList();
     _replayPool.addAll(uniqueTracks(
       allowed,
@@ -1751,7 +1809,6 @@ class PlayerController extends ChangeNotifier {
         _recommendationCandidates.length - 120,
       );
     }
-    final index = currentQueueIndex;
     _appendToQueue(weaveFavorites(
       upcoming: index < 0 ? [_currentTrack] : _playQueue.sublist(index),
       fresh: fresh,

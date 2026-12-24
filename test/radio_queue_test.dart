@@ -267,6 +267,22 @@ void main() {
       expect(ids(), [9201, 9202, 9203, 9204]);
     });
 
+    test('the queue is full before the radio answers', () async {
+      final radio = Completer<List<PlayerTrack>>();
+      player.debugRadioSources = (_) => only(() => radio.future);
+      player.debugInstantTracks = tracks(9301, 4);
+
+      await player.playTrack(track(9300));
+
+      expect(ids(), [9300, 9301, 9302, 9303, 9304]);
+
+      radio.complete(tracks(9311, 5));
+      await settle();
+      player.debugInstantTracks = null;
+
+      expect(ids(), [9300, 9311, 9312, 9313, 9314, 9315]);
+    });
+
     test('late results from an old queue are ignored', () async {
       final old = Completer<List<PlayerTrack>>();
       player.debugRadioSources = (seed) => seed.deezerId == 10000
