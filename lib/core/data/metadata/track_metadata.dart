@@ -57,10 +57,15 @@ bool _isDeezerId(int? id) => id != null && id > 0 && id < 8000000000000000000;
 ///
 /// Deezer lists every contributor only on the single-track endpoint, so the
 /// lists the app gets from search and radio name the main artist alone.
-/// iTunes Search is the second source for covers.
+/// iTunes Search and MusicBrainz (with the Cover Art Archive) fill what Deezer
+/// lacks: covers, the release date, the explicit mark and guest artists.
 class TrackMetadataService extends ChangeNotifier {
   TrackMetadataService({Future<String> Function(Uri uri)? fetch})
       : _fetch = fetch ?? _httpFetch,
+        // MusicBrainz allows one request per second.
+        _musicBrainzGap = fetch == null
+            ? const Duration(milliseconds: 1100)
+            : Duration.zero,
         _enabled =
             fetch != null || !Platform.environment.containsKey('FLUTTER_TEST');
 
@@ -69,11 +74,15 @@ class TrackMetadataService extends ChangeNotifier {
   final Future<String> Function(Uri uri) _fetch;
   // Widget tests must not start network requests on their own.
   final bool _enabled;
+  final Duration _musicBrainzGap;
+  Future<void> _musicBrainzTurn = Future<void>.value();
   final Map<String, TrackMetadata> _cache = <String, TrackMetadata>{};
   final Set<String> _loading = <String>{};
 
   static Future<String> _httpFetch(Uri uri) async {
-    final response = await http.get(uri).timeout(const Duration(seconds: 8));
+    final response = await http.get(uri, headers: {
+      'User-Agent': 'FlowLy/0.1.0 (https://github.com/FrezzDEV/FlowLy-v2)',
+    }).timeout(const Duration(seconds: 8));
     if (response.statusCode != 200) {
       throw HttpException('HTTP ${response.statusCode}', uri: uri);
     }
@@ -125,27 +134,113 @@ class TrackMetadataService extends ChangeNotifier {
   Future<void> load(PlayerTrack track) async {
     final key = _key(track);
     if (_cache.containsKey(key) || !_loading.add(key)) return;
-    try {
-      var result = await _fromDeezer(track);
-      if (result?.coverUrl == null) {
-        final cover = await _itunesCover(track);
-        if (cover != null) {
-          result = TrackMetadata(
-            credits: result?.credits ?? const <ArtistCredit>[],
-            coverUrl: cover,
-            explicit: result?.explicit ?? false,
-            releaseDate: result?.releaseDate,
-          );
-        }
+    var result = const TrackMetadata();
+    var failed = false;
+    // One source failing must not hide what the others know.
+    Future<void> ask(Future<TrackMetadata?> Function() source) async {
+      try {
+        final found = await source();
+        if (found != null) result = _merge(result, found);
+      } catch (_) {
+        failed = true;
       }
-      _cache[key] = result ?? const TrackMetadata();
+    }
+
+    void publish() {
+      _cache[key] = result;
       if (_cache.length > 200) _cache.remove(_cache.keys.first);
       notifyListeners();
-    } catch (_) {
-      // Network failure: not cached, so the next view tries again.
+    }
+
+    try {
+      await ask(() => _fromDeezer(track));
+      if (result.coverUrl == null) await ask(() => _fromItunes(track));
+      if (result.coverUrl == null || result.credits.length < 2) {
+        // Show what is here; MusicBrainz may make us wait for our turn.
+        if (result.coverUrl != null) publish();
+        await ask(() => _fromMusicBrainz(track, result.coverUrl == null));
+      }
+      // Nothing at all after a failure: try again on the next view.
+      final empty = result.coverUrl == null && result.credits.isEmpty;
+      if (!(failed && empty)) publish();
     } finally {
       _loading.remove(key);
     }
+  }
+
+  TrackMetadata _merge(TrackMetadata first, TrackMetadata next) =>
+      TrackMetadata(
+        credits: next.credits.length > first.credits.length
+            ? next.credits
+            : first.credits,
+        coverUrl: first.coverUrl ?? next.coverUrl,
+        explicit: first.explicit || next.explicit,
+        releaseDate: first.releaseDate ?? next.releaseDate,
+      );
+
+  Future<TrackMetadata?> _fromMusicBrainz(
+    PlayerTrack track,
+    bool needsCover,
+  ) async {
+    String quoted(String value) =>
+        '"${value.replaceAll(RegExp(r'["\\]'), ' ')}"';
+    final turn = _musicBrainzTurn;
+    _musicBrainzTurn =
+        turn.then((_) => Future<void>.delayed(_musicBrainzGap));
+    await turn;
+    final found = await _json(Uri.https('musicbrainz.org', '/ws/2/recording', {
+      'query': 'recording:${quoted(track.title)} AND '
+          'artist:${quoted(primaryArtist(track.artist))}',
+      'fmt': 'json',
+      'limit': '5',
+    }));
+    for (final row
+        in (found['recordings'] as List? ?? const []).whereType<Map>()) {
+      final names = <String>[
+        for (final credit
+            in (row['artist-credit'] as List? ?? const []).whereType<Map>())
+          '${credit['name'] ?? ''}'.trim(),
+      ]..removeWhere((name) => name.isEmpty);
+      final millis = row['length'] as num?;
+      if (!_matches(track, row['title'], names.join(', '),
+          millis == null ? null : millis / 1000)) {
+        continue;
+      }
+      String? cover;
+      final releases = (row['releases'] as List? ?? const []).whereType<Map>();
+      if (needsCover) {
+        for (final release in releases.take(3)) {
+          cover = await _archiveCover('${release['id']}');
+          if (cover != null) break;
+        }
+      }
+      return TrackMetadata(
+        credits: [for (final name in names) ArtistCredit(name)],
+        coverUrl: cover,
+        releaseDate: DateTime.tryParse('${row['first-release-date'] ?? ''}'),
+      );
+    }
+    return null;
+  }
+
+  /// The front cover of a MusicBrainz release, if the archive has one.
+  Future<String?> _archiveCover(String releaseId) async {
+    try {
+      final data = await _json(
+          Uri.https('coverartarchive.org', '/release/$releaseId'));
+      for (final image
+          in (data['images'] as List? ?? const []).whereType<Map>()) {
+        if (image['front'] != true) continue;
+        final sizes = image['thumbnails'];
+        final url = sizes is Map
+            ? sizes['1200'] ?? sizes['large'] ?? image['image']
+            : image['image'];
+        if (url != null) return '$url'.replaceFirst('http://', 'https://');
+      }
+    } catch (_) {
+      // Many releases have no art; the archive answers 404.
+    }
+    return null;
   }
 
   Future<Map<String, dynamic>> _json(Uri uri) async {
@@ -212,7 +307,7 @@ class TrackMetadataService extends ChangeNotifier {
     );
   }
 
-  Future<String?> _itunesCover(PlayerTrack track) async {
+  Future<TrackMetadata?> _fromItunes(PlayerTrack track) async {
     final found = await _json(Uri.https('itunes.apple.com', '/search', {
       'term': '${primaryArtist(track.artist)} ${track.title}',
       'entity': 'song',
@@ -225,7 +320,11 @@ class TrackMetadataService extends ChangeNotifier {
         continue;
       }
       final cover = '${row['artworkUrl100'] ?? ''}';
-      if (cover.isNotEmpty) return highResCover(cover);
+      return TrackMetadata(
+        coverUrl: cover.isEmpty ? null : highResCover(cover),
+        explicit: row['trackExplicitness'] == 'explicit',
+        releaseDate: DateTime.tryParse('${row['releaseDate'] ?? ''}'),
+      );
     }
     return null;
   }

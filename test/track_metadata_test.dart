@@ -82,6 +82,28 @@ void main() {
     expect(service.coverFor(track), 'https://a.mzstatic.com/x/1000x1000bb.jpg');
   });
 
+  test('MusicBrainz fills guests and cover when other sources fail', () async {
+    final service = TrackMetadataService(
+      fetch: (uri) async {
+        if (uri.host == 'musicbrainz.org') {
+          return '{"recordings":[{"title":"Song","length":100000,'
+              '"artist-credit":[{"name":"Main"},{"name":"Guest"}],'
+              '"releases":[{"id":"abc"}]}]}';
+        }
+        if (uri.host == 'coverartarchive.org') {
+          return '{"images":[{"front":true,"thumbnails":'
+              '{"1200":"http://coverartarchive.org/release/abc/1-1200.jpg"}}]}';
+        }
+        throw 'offline';
+      },
+    );
+    final track = _track(id: null);
+    await service.load(track);
+    expect(service.artistLine(track), 'Main, Guest');
+    expect(service.coverFor(track),
+        'https://coverartarchive.org/release/abc/1-1200.jpg');
+  });
+
   test('finds which name in the line was tapped', () {
     int at(double dx) => artistIndexAt(
           names: const ['AAAA', 'BBBB', 'CCCC'],
