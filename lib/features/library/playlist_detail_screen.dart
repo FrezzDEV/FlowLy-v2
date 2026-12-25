@@ -67,7 +67,8 @@ class PlaylistDetailScreen extends StatelessWidget {
         final isFavorites =
             playlist.id == PlayerController.favoritesPlaylistId;
         final isDownloads =
-            playlist.id == PlayerController.downloadsPlaylistId;
+            playlist.id == PlayerController.downloadsPlaylistId ||
+                playlist.id == PlayerController.offlinePlaylistId;
         final downloadsPlaylist = controller.playlistById(
           PlayerController.downloadsPlaylistId,
         )!;

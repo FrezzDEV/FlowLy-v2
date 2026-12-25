@@ -5,6 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../player/player_controller.dart';
+import 'track_badges.dart';
 
 enum _ArtistSection { tracks, albums, similar, about }
 
@@ -188,7 +189,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
       ),
       title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-      subtitle: Text(item.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
+      subtitle: BadgedSubtitle(track: track, text: item.artist,
           style: const TextStyle(color: Colors.white54, fontSize: 12)),
       trailing: IconButton(
         tooltip: 'Слушать трек',

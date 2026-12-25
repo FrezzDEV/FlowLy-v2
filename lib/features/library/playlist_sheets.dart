@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/flowly_accent.dart';
+import '../../core/ui/flowly_sheet.dart';
 import '../../core/ui/flowly_skeleton.dart';
 
 import '../../core/storage/local_image_storage.dart';
@@ -13,10 +14,9 @@ Future<MusicPlaylist?> showCreatePlaylistDialog(
   BuildContext context, {
   PlayerTrack? initialTrack,
 }) async {
-  final name = await showDialog<String>(
-    context: context,
-    useRootNavigator: true,
-    builder: (_) => const _CreatePlaylistDialog(),
+  final name = await showFlowLySheet<String>(
+    context,
+    (_) => const _CreatePlaylistDialog(),
   );
 
   if (name == null || name.trim().isEmpty || !context.mounted) return null;
@@ -27,11 +27,7 @@ Future<MusicPlaylist?> showCreatePlaylistDialog(
 }
 
 Future<void> showImportPlaylistDialog(BuildContext context) =>
-    showDialog<void>(
-      context: context,
-      useRootNavigator: true,
-      builder: (_) => const _ImportPlaylistDialog(),
-    );
+    showFlowLySheet<void>(context, (_) => const _ImportPlaylistDialog());
 
 class _ImportPlaylistDialog extends StatefulWidget {
   const _ImportPlaylistDialog();
@@ -85,53 +81,36 @@ class _ImportPlaylistDialogState extends State<_ImportPlaylistDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Перенести плейлист'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: _input,
-                minLines: 3,
-                maxLines: 6,
-                enabled: !_busy,
-                decoration: const InputDecoration(
-                  hintText:
-                      'Ссылка на плейлист YouTube Music или Deezer, CSV или строки «Артист - Название»',
-                  hintMaxLines: 3,
-                ),
-              ),
-              TextField(
-                controller: _name,
-                enabled: !_busy,
-                decoration: const InputDecoration(
-                  hintText: 'Название (необязательно)',
-                ),
-              ),
-              if (_message != null) ...[
-                const SizedBox(height: 16),
-                Text(_message!),
-              ],
-            ],
+  Widget build(BuildContext context) => FlowLySheet(
+        title: 'Перенести плейлист',
+        subtitle: 'Вставьте ссылку на плейлист YouTube Music или Deezer, '
+            'CSV или строки «Артист - Название».',
+        actionLabel: _busy ? 'Переносим…' : 'Перенести',
+        onAction: _busy ? null : _import,
+        cancelLabel: 'Закрыть',
+        children: [
+          TextField(
+            controller: _input,
+            minLines: 3,
+            maxLines: 6,
+            enabled: !_busy,
+            decoration: flowLyInput('Ссылка или список треков'),
           ),
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Закрыть'),
-        ),
-        TextButton(
-          onPressed: _busy ? null : _import,
-          child: const Text('Перенести'),
-        ),
-      ],
-    );
-  }
+          const SizedBox(height: 10),
+          TextField(
+            controller: _name,
+            enabled: !_busy,
+            decoration: flowLyInput('Название (необязательно)'),
+          ),
+          if (_message != null) ...[
+            const SizedBox(height: 14),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 160),
+              child: SingleChildScrollView(child: Text(_message!)),
+            ),
+          ],
+        ],
+      );
 }
 
 class _CreatePlaylistDialog extends StatefulWidget {
@@ -157,28 +136,18 @@ class _CreatePlaylistDialogState extends State<_CreatePlaylistDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        backgroundColor: const Color(0xFF191A20),
-        title: const Text('Новый плейлист'),
-        content: TextField(
-          controller: _nameController,
-          autofocus: true,
-          textCapitalization: TextCapitalization.sentences,
-          maxLength: 40,
-          decoration: const InputDecoration(
-            hintText: 'Название плейлиста',
-            counterText: '',
-          ),
-          onSubmitted: (_) => _submit(),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: _submit,
-            child: const Text('Создать'),
+  Widget build(BuildContext context) => FlowLySheet(
+        title: 'Новый плейлист',
+        actionLabel: 'Создать',
+        onAction: _submit,
+        children: [
+          TextField(
+            controller: _nameController,
+            autofocus: true,
+            textCapitalization: TextCapitalization.sentences,
+            maxLength: 40,
+            decoration: flowLyInput('Название плейлиста'),
+            onSubmitted: (_) => _submit(),
           ),
         ],
       );
@@ -193,10 +162,9 @@ Future<void> showEditPlaylistDialog(
   final playlist = controller.playlistById(playlistId);
   if (playlist == null || playlist.isSystem) return;
 
-  final result = await showDialog<_PlaylistEditResult>(
-    context: context,
-    useRootNavigator: true,
-    builder: (_) => _EditPlaylistDialog(playlist: playlist),
+  final result = await showFlowLySheet<_PlaylistEditResult>(
+    context,
+    (_) => _EditPlaylistDialog(playlist: playlist),
   );
   if (result == null || !context.mounted) return;
 
@@ -280,29 +248,24 @@ class _EditPlaylistDialogState extends State<_EditPlaylistDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        backgroundColor: const Color(0xFF191A20),
-        title: const Text('Изменить плейлист'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+  Widget build(BuildContext context) => FlowLySheet(
+        title: 'Изменить плейлист',
+        actionLabel: 'Сохранить',
+        onAction: _submit,
+        children: [
               TextField(
                 controller: _nameController,
                 autofocus: true,
                 maxLength: 40,
                 textCapitalization: TextCapitalization.sentences,
-                decoration: InputDecoration(
-                  labelText: 'Название',
-                  counterText: '',
-                  errorText: _errorText,
-                ),
+                decoration: flowLyInput('Название', errorText: _errorText),
                 onSubmitted: (_) => _submit(),
               ),
               const SizedBox(height: 12),
               if (_coverPath != null && !_clearCoverPath) ...[
-                ClipRRect(
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ClipRRect(
                   borderRadius: BorderRadius.circular(12),
                   child: SizedBox(
                     width: 112,
@@ -317,6 +280,7 @@ class _EditPlaylistDialogState extends State<_EditPlaylistDialog> {
                         ),
                       ),
                     ),
+                  ),
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -339,18 +303,6 @@ class _EditPlaylistDialogState extends State<_EditPlaylistDialog> {
                   icon: const Icon(Icons.delete_outline_rounded),
                   label: const Text('Убрать обложку'),
                 ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Отмена'),
-          ),
-          FilledButton(
-            onPressed: _submit,
-            child: const Text('Сохранить'),
-          ),
         ],
       );
 }

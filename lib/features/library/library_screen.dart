@@ -124,6 +124,18 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 ),
                 _LibraryRow(
+                  Icons.offline_bolt_rounded,
+                  const Color(0xFF2F5566),
+                  'Офлайн-рекомендации',
+                  '${controller.playlistById(PlayerController.offlinePlaylistId)?.tracks.length ?? 0} треков',
+                  useSkeletonWhenNoImage: false,
+                  onTapAt: (position) => _openPlaylist(
+                    context,
+                    PlayerController.offlinePlaylistId,
+                    position,
+                  ),
+                ),
+                _LibraryRow(
                   Icons.add_rounded,
                   const Color(0xFF34383F),
                   'Добавить плейлист',

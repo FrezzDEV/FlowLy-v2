@@ -252,6 +252,8 @@ class PlayerController extends ChangeNotifier {
 
   static const String favoritesPlaylistId = 'system_favorites';
   static const String downloadsPlaylistId = 'system_downloads';
+  static const String offlinePlaylistId = 'system_offline';
+  static const String _offlineName = 'Офлайн-рекомендации';
   static const String _playlistStorageKey = 'flowly.playlists.v1';
   static const String _recentSearchesKey = 'flowly.search.history.v1';
   static const String _recentSearchTracksKey = 'flowly.search.tracks.v1';
@@ -415,6 +417,7 @@ class PlayerController extends ChangeNotifier {
   List<MusicPlaylist> _playlists = [
     MusicPlaylist(id: favoritesPlaylistId, name: 'Избранное', isSystem: true),
     MusicPlaylist(id: downloadsPlaylistId, name: 'Скачанные', isSystem: true),
+    MusicPlaylist(id: offlinePlaylistId, name: _offlineName, isSystem: true),
   ];
 
   void _onSourceCompleted() {
@@ -1163,13 +1166,16 @@ class PlayerController extends ChangeNotifier {
               id: id,
               name: id == downloadsPlaylistId
                   ? 'Скачанные'
-                  : id == favoritesPlaylistId
-                      ? 'Избранное'
-                      : name,
+                  : id == offlinePlaylistId
+                      ? _offlineName
+                      : id == favoritesPlaylistId
+                          ? 'Избранное'
+                          : name,
               tracks: tracks,
               isSystem: item['isSystem'] == true ||
                   id == favoritesPlaylistId ||
-                  id == downloadsPlaylistId,
+                  id == downloadsPlaylistId ||
+                  id == offlinePlaylistId,
               coverPath: coverPath is String ? coverPath : null,
               isBookmarked: item['isBookmarked'] == true,
             ));
@@ -1307,7 +1313,9 @@ class PlayerController extends ChangeNotifier {
     final updated = [..._playlists];
     for (var i = 0; i < updated.length; i++) {
       final playlist = updated[i];
-      if (playlist.id != favoritesPlaylistId && playlist.id != downloadsPlaylistId) continue;
+      if (playlist.id != favoritesPlaylistId &&
+          playlist.id != downloadsPlaylistId &&
+          playlist.id != offlinePlaylistId) continue;
       final tracks = <PlayerTrack>[];
       for (final track in playlist.tracks) {
         final cached = await _cacheTrackArtwork(track);
@@ -1383,6 +1391,15 @@ class PlayerController extends ChangeNotifier {
         tracks: existing.tracks,
         isSystem: true,
       );
+    }
+  
+    if (playlistById(offlinePlaylistId) == null) {
+      final after = _playlists.indexWhere((p) => p.id == downloadsPlaylistId);
+      _playlists.insert(after + 1, MusicPlaylist(
+        id: offlinePlaylistId,
+        name: _offlineName,
+        isSystem: true,
+      ));
     }
   }
 
@@ -1600,7 +1617,8 @@ class PlayerController extends ChangeNotifier {
           deezerId: track.deezerId!,
           eventType: 'like',
         ));
-      } else if (playlistId != downloadsPlaylistId) {
+      } else if (playlistId != downloadsPlaylistId &&
+          playlistId != offlinePlaylistId) {
         unawaited(FlowLyApiService.instance.recordEvent(
           deezerId: track.deezerId!,
           eventType: 'playlist_add',
@@ -1658,7 +1676,8 @@ class PlayerController extends ChangeNotifier {
     if (playlistId == favoritesPlaylistId) {
       _refreshRecommendations();
     }
-    if (playlistId != downloadsPlaylistId) {
+    if (playlistId != downloadsPlaylistId &&
+        playlistId != offlinePlaylistId) {
       for (final track in addedTracks) {
         if (track.deezerId == null) continue;
         unawaited(FlowLyApiService.instance.recordEvent(
@@ -1695,7 +1714,13 @@ class PlayerController extends ChangeNotifier {
         ));
       }
     }
-    if (playlistId == downloadsPlaylistId && removed.localAudioPath != null) {
+    // The same file can be listed in both download playlists.
+    if ((playlistId == downloadsPlaylistId ||
+            playlistId == offlinePlaylistId) &&
+        removed.localAudioPath != null &&
+        !savedTracks.any(
+          (item) => item.localAudioPath == removed.localAudioPath,
+        )) {
       try {
         final file = File(removed.localAudioPath!);
         if (await file.exists()) await file.delete();
@@ -2239,12 +2264,21 @@ class PlayerController extends ChangeNotifier {
     await _skipUnavailable(target);
   }
 
+  /// Everything saved on the phone: chosen by hand or stocked for offline.
+  List<PlayerTrack> get savedTracks => [
+        ...?playlistById(downloadsPlaylistId)?.tracks,
+        ...?playlistById(offlinePlaylistId)?.tracks,
+      ];
+
   List<PlayerTrack> get _downloadedTracks => [
-        for (final item
-            in playlistById(downloadsPlaylistId)?.tracks ??
-                const <PlayerTrack>[])
+        for (final item in savedTracks)
           if (item.localAudioPath != null) item,
       ];
+
+  Future<void> removeDownload(PlayerTrack track) async {
+    await removeTrackFromPlaylist(downloadsPlaylistId, track);
+    await removeTrackFromPlaylist(offlinePlaylistId, track);
+  }
 
   /// Without a network the queue continues with downloaded tracks.
   Future<void> _playDownloadedInstead(PlayerTrack failed) async {
@@ -2359,10 +2393,7 @@ class PlayerController extends ChangeNotifier {
 
     final next = _playQueue[nextIndex];
     if (next.deezerId == null || next.localAudioPath != null) return;
-    final downloaded = playlistById(downloadsPlaylistId)?.tracks.any(
-          (item) => _sameTrack(item, next) && item.localAudioPath != null,
-        ) ??
-        false;
+    final downloaded = _downloadedTracks.any((item) => _sameTrack(item, next));
     if (downloaded) return;
 
     final key = _downloadKey(next);
@@ -2509,6 +2540,7 @@ class PlayerController extends ChangeNotifier {
   Future<String> downloadTrack(
     PlayerTrack track, {
     void Function(int received, int? total)? onProgress,
+    String playlistId = downloadsPlaylistId,
   }) async {
     final id = track.deezerId;
     if (id == null) {
@@ -2575,7 +2607,7 @@ class PlayerController extends ChangeNotifier {
       if (await destination.exists()) await destination.delete();
       await partialFile.rename(destination.path);
       final downloadsIndex = _playlists.indexWhere(
-        (playlist) => playlist.id == downloadsPlaylistId,
+        (playlist) => playlist.id == playlistId,
       );
       if (downloadsIndex >= 0) {
         final downloads = _playlists[downloadsIndex];
@@ -2657,7 +2689,7 @@ class PlayerController extends ChangeNotifier {
       _offlineStatus = 'Скачано $saved из $count · нажмите, чтобы остановить';
       notifyListeners();
       try {
-        await downloadTrack(track);
+        await downloadTrack(track, playlistId: offlinePlaylistId);
         saved++;
         networkFailures = 0;
       } catch (error) {
@@ -2667,7 +2699,7 @@ class PlayerController extends ChangeNotifier {
     _savingOffline = false;
     _offlineStatus = saved == 0
         ? 'Ничего не скачано. Проверьте сеть и повторите.'
-        : 'Скачано $saved. Ищите их в «Скачанных».';
+        : 'Скачано $saved. Ищите их в «Офлайн-рекомендациях».';
     notifyListeners();
   }
 
@@ -2736,7 +2768,7 @@ class PlayerController extends ChangeNotifier {
       notifyListeners();
     }
     final request = ++_audioRequest;
-    final downloadedTrack = playlistById(downloadsPlaylistId)?.tracks
+    final downloadedTrack = _downloadedTracks
         .where((item) => _sameTrack(item, track))
         .cast<PlayerTrack?>().firstWhere((item) => item != null, orElse: () => null);
     final localPath = downloadedTrack?.localAudioPath ?? track.localAudioPath;
@@ -2889,7 +2921,7 @@ class PlayerController extends ChangeNotifier {
         _currentTrack.deezerId == null) {
       return;
     }
-    final downloaded = playlistById(downloadsPlaylistId)?.tracks
+    final downloaded = _downloadedTracks
         .where((item) => _sameTrack(item, _currentTrack))
         .cast<PlayerTrack?>()
         .firstWhere((item) => item != null, orElse: () => null);

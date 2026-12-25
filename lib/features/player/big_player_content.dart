@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/metadata/track_metadata.dart';
+import '../../core/ui/flowly_sheet.dart';
 import 'artist_tap.dart';
 import 'player_controller.dart';
 import 'vertical_track_label.dart';
@@ -77,12 +78,11 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     const style = TextStyle(color: Colors.white70, fontSize: 16);
     final metadata = TrackMetadataService.instance;
     final track = _track.playerTrack;
-    final text = track == null ? _track.artist : metadata.artistLine(track);
+    final text = metadata.artistLine(track);
     return GestureDetector(
       key: const ValueKey('big-player-artist'),
       behavior: HitTestBehavior.opaque,
       onTapUp: (details) {
-        if (track == null) return;
         final credits = metadata.creditsFor(track);
         final index = artistIndexAt(
           names: [for (final credit in credits) credit.name],
@@ -155,11 +155,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
 
     _player.addListener(_handlePlayerChanged);
     _player.setExternalPlaybackClock(widget.active);
-    _downloaded.addAll(
-      _player.playlistById(PlayerController.downloadsPlaylistId)
-              ?.tracks.map((item) => item.deezerId?.toString() ?? '${item.title}|${item.artist}') ??
-          const <String>[],
-    );
+    _downloaded.addAll(_player.savedTracks.map(
+      (item) => item.deezerId?.toString() ?? '${item.title}|${item.artist}',
+    ));
     for (final item in _player
             .playlistById(PlayerController.favoritesPlaylistId)
             ?.tracks ??
@@ -275,12 +273,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   }
 
   bool _syncDownloadsFromLibrary() {
-    final fromLibrary = _player
-            .playlistById(PlayerController.downloadsPlaylistId)
-            ?.tracks
-             .map((item) => item.deezerId?.toString() ?? '${item.title}|${item.artist}')
-            .toSet() ??
-        <String>{};
+    final fromLibrary = _player.savedTracks
+        .map((item) => item.deezerId?.toString() ?? '${item.title}|${item.artist}')
+        .toSet();
     final before = Set<String>.from(_downloaded);
     _downloaded.addAll(fromLibrary);
     _downloaded.removeWhere(
@@ -427,10 +422,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
         );
         if (ok != true || !mounted) return;
         _downloaded.remove(target.id);
-        await _player.removeTrackFromPlaylist(
-          PlayerController.downloadsPlaylistId,
-          target.playerTrack,
-        );
+        await _player.removeDownload(target.playerTrack);
         if (!mounted) return;
         if (_track.id == target.id) {
           setState(() => _dl = DlState.deleting);
@@ -466,24 +458,15 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   Future<void> _reportCurrentTrackAsAi() async {
     final deezerId = _track.playerTrack.deezerId;
     if (deezerId == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF202329),
-        title: const Text('Пожаловаться на ИИ-трек'),
-        content: const Text(
-          'Отправить команде FlowLy жалобу на возможную ИИ-генерацию этого трека?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Отмена'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Отправить'),
-          ),
-        ],
+    final confirmed = await showFlowLySheet<bool>(
+      context,
+      (sheetContext) => FlowLySheet(
+        title: 'Пожаловаться на ИИ-трек',
+        subtitle:
+            'Отправить команде FlowLy жалобу на возможную ИИ-генерацию этого трека?',
+        actionLabel: 'Отправить',
+        onAction: () => Navigator.pop(sheetContext, true),
+        children: const [],
       ),
     );
     if (confirmed != true || !mounted) return;
@@ -743,22 +726,12 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                 width: 44,
                 height: 44,
                 child: Center(
-                  child: PopupMenuButton<String>(
+                  child: IconButton(
                     tooltip: 'Пожаловаться',
                     padding: EdgeInsets.zero,
                     iconSize: 22,
                     icon: const Icon(Icons.report_outlined, color: Colors.white70),
-                    color: const Color(0xFF24262B),
-                    onSelected: (value) {
-                      if (value == 'report_ai') unawaited(_reportCurrentTrackAsAi());
-                    },
-                    itemBuilder: (_) => [
-                      if (_track.playerTrack.deezerId != null)
-                        const PopupMenuItem(
-                          value: 'report_ai',
-                          child: Text('Пожаловаться: ИИ-трек'),
-                        ),
-                    ],
+                    onPressed: () => unawaited(_reportCurrentTrackAsAi()),
                   ),
                 ),
               ),

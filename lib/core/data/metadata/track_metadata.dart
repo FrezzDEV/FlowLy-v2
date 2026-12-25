@@ -17,11 +17,23 @@ class ArtistCredit {
 }
 
 class TrackMetadata {
-  const TrackMetadata({this.credits = const <ArtistCredit>[], this.coverUrl});
+  const TrackMetadata({
+    this.credits = const <ArtistCredit>[],
+    this.coverUrl,
+    this.explicit = false,
+    this.releaseDate,
+  });
 
   final List<ArtistCredit> credits;
   final String? coverUrl;
+  final bool explicit;
+  final DateTime? releaseDate;
 }
+
+bool isNewRelease(DateTime? date, DateTime now) =>
+    date != null &&
+    !date.isAfter(now) &&
+    now.difference(date) <= const Duration(days: 30);
 
 final RegExp _creditSeparator = RegExp(
   r'\s*,\s+|\s*;\s*|\s+(?:feat\.?|ft\.)\s+',
@@ -121,6 +133,8 @@ class TrackMetadataService extends ChangeNotifier {
           result = TrackMetadata(
             credits: result?.credits ?? const <ArtistCredit>[],
             coverUrl: cover,
+            explicit: result?.explicit ?? false,
+            releaseDate: result?.releaseDate,
           );
         }
       }
@@ -193,6 +207,8 @@ class TrackMetadataService extends ChangeNotifier {
     return TrackMetadata(
       credits: credits,
       coverUrl: cover.isEmpty ? null : highResCover(cover),
+      explicit: data['explicit_lyrics'] == true,
+      releaseDate: DateTime.tryParse('${data['release_date'] ?? ''}'),
     );
   }
 

@@ -7,6 +7,7 @@ import '../../core/data/metadata/track_metadata.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../../core/data/lyrics/lrclib_service.dart';
 import '../player/player_controller.dart';
+import 'track_badges.dart';
 import 'artist_profile_screen.dart';
 
 enum _SearchMode { tracks, artists, albums, lyrics }
@@ -422,10 +423,9 @@ class SearchScreenState extends State<SearchScreen> {
               ),
       ),
       title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      subtitle: BadgedSubtitle(
+        track: track,
+        text: [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
         style: const TextStyle(color: Colors.white54),
       ),
       onTap: () async {

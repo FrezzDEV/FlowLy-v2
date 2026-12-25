@@ -7,6 +7,7 @@ import '../../navigation/circle_reveal_route.dart';
 import '../player/player_controller.dart';
 import '../library/playlist_detail_screen.dart';
 import '../player/draggable_player.dart';
+import 'new_releases.dart';
 
 const _muted = Color(0xFFA5A6AC);
 
@@ -33,6 +34,9 @@ class HomeScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
             sliver: SliverToBoxAdapter(child: _quickGrid()),
           ),
+          // Not const: a rebuild lets it notice new favorite artists.
+          // ignore: prefer_const_constructors
+          SliverToBoxAdapter(child: NewReleasesSection()),
           SliverPadding(
             padding: const EdgeInsets.only(bottom: 28),
             sliver: SliverToBoxAdapter(child: _popularSection()),

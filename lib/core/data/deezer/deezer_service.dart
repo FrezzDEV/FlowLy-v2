@@ -211,6 +211,9 @@ class DeezerService {
   Future<List<Map<String, dynamic>>> fetchArtistAlbums(int artistId, {int limit = 50}) =>
       _fetchCatalogItems('/artist/$artistId/albums', {'limit': '$limit'});
 
+  Future<List<Map<String, dynamic>>> fetchNewReleases({int limit = 30}) =>
+      _fetchCatalogItems('/editorial/0/releases', {'limit': '$limit'});
+
   Future<List<Map<String, dynamic>>> fetchRelatedArtists(int artistId, {int limit = 12}) =>
       _fetchCatalogItems('/artist/$artistId/related', {'limit': '$limit'});
 
