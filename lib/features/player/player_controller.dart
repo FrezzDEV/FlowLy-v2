@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import '../../core/data/lyrics/lrclib_service.dart';
 import '../../core/data/metadata/cover_url.dart';
+import '../../core/settings/playback_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -18,6 +19,7 @@ import '../../core/data/lastfm/lastfm_service.dart';
 import '../../core/data/providers/audius/audius_provider.dart';
 import '../../core/data/providers/common/stream_provider.dart';
 import '../library/playlist_import.dart';
+import 'fade.dart';
 import 'favorite_artists.dart';
 import 'radio_queue.dart';
 import 'stream_resolver.dart';
@@ -373,6 +375,12 @@ class PlayerController extends ChangeNotifier {
       ) ?? false;
 
   PlayerController._() {
+    unawaited(PlaybackSettings.instance.load());
+    // Widget tests must not leave timers behind.
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      Timer(const Duration(seconds: 45), topUpOffline);
+      Timer.periodic(const Duration(minutes: 30), (_) => topUpOffline());
+    }
     _audioPlayer.playerStateStream.listen((state) {
       final playbackStarted = state.playing && !_isPlaying;
       if (playbackStarted) _recordGlobalPlay(_currentTrack);
@@ -396,6 +404,7 @@ class PlayerController extends ChangeNotifier {
         _progress = 0;
         return;
       }
+      _applyFade(position);
       final duration = currentPlaybackDuration;
       if (duration.inMilliseconds > 0) {
         _progress = (position.inMilliseconds / duration.inMilliseconds)
@@ -431,12 +440,104 @@ class PlayerController extends ChangeNotifier {
         durationMs: completedTrack.duration.inMilliseconds,
       ));
     }
+    if (_sleepAfterTrack) {
+      _sleepAfterTrack = false;
+      unawaited(_audioPlayer.pause());
+      unawaited(_audioPlayer.seek(Duration.zero));
+      _progress = 0;
+      return;
+    }
     _isResolvingTrack = true;
     if (_repeatMode == PlaybackRepeatMode.one) {
       Future<void>.microtask(_restartCurrent);
     } else {
       Future<void>.microtask(handleTrackCompleted);
     }
+  }
+
+  double _volume = 1;
+
+  void _applyFade(Duration position) {
+    final volume = fadeVolume(
+      position,
+      _audioPlayer.duration,
+      _repeatMode == PlaybackRepeatMode.one
+          ? Duration.zero
+          : Duration(seconds: PlaybackSettings.instance.fadeSeconds),
+    );
+    if ((volume - _volume).abs() < 0.02 && !(volume == 1 && _volume != 1)) {
+      return;
+    }
+    _volume = volume;
+    unawaited(_audioPlayer.setVolume(volume));
+  }
+
+  Timer? _sleepTimer;
+  DateTime? _sleepAt;
+  bool _sleepAfterTrack = false;
+
+  bool get sleepAfterTrack => _sleepAfterTrack;
+  bool get hasSleepTimer => _sleepAfterTrack || _sleepAt != null;
+  Duration? get sleepRemaining => _sleepAt?.difference(DateTime.now());
+
+  void setSleepTimer(Duration after) {
+    cancelSleepTimer();
+    _sleepAt = DateTime.now().add(after);
+    _sleepTimer = Timer(after, () {
+      _sleepAt = null;
+      unawaited(pausePlayback());
+      notifyListeners();
+    });
+    notifyListeners();
+  }
+
+  void sleepAfterCurrent() {
+    cancelSleepTimer();
+    _sleepAfterTrack = true;
+    notifyListeners();
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepAt = null;
+    _sleepAfterTrack = false;
+    notifyListeners();
+  }
+
+  bool _shuffled = false;
+  List<PlayerTrack> _orderBeforeShuffle = const <PlayerTrack>[];
+
+  bool get isShuffled => _shuffled;
+
+  /// Mixes what is still to play; turning it off restores the order.
+  void toggleShuffle() {
+    _shuffled = !_shuffled;
+    final start = currentQueueIndex + 1;
+    final upcoming = _playQueue.sublist(start);
+    if (_shuffled) {
+      _orderBeforeShuffle = List<PlayerTrack>.of(upcoming);
+      upcoming.shuffle();
+    } else {
+      final restored = [
+        for (final track in _orderBeforeShuffle)
+          if (upcoming.any((item) => _sameTrack(item, track))) track,
+      ];
+      final added = upcoming.where(
+        (item) => !restored.any((track) => _sameTrack(item, track)),
+      );
+      upcoming
+        ..clear()
+        ..addAll([...restored, ...added]);
+    }
+    _playQueue = [..._playQueue.sublist(0, start), ...upcoming];
+    notifyListeners();
+  }
+
+  @visibleForTesting
+  set debugQueue(List<PlayerTrack> tracks) {
+    _playQueue = List<PlayerTrack>.of(tracks);
+    _shuffled = false;
   }
 
   Future<void> _restartCurrent() async {
@@ -1807,6 +1908,10 @@ class PlayerController extends ChangeNotifier {
         if (start >= 0)
           ...uniqueTracks(context!.sublist(start + 1), exclude: [track]),
       ];
+      if (_shuffled && _playQueue.length > 1) {
+        _orderBeforeShuffle = _playQueue.sublist(1);
+        _playQueue = [track, ...List.of(_orderBeforeShuffle)..shuffle()];
+      }
       if (_playQueue.length == 1) _seedQueue(track);
     }
     _progress = 0;
@@ -2393,6 +2498,11 @@ class PlayerController extends ChangeNotifier {
 
     final next = _playQueue[nextIndex];
     if (next.deezerId == null || next.localAudioPath != null) return;
+    // Saving traffic: do not buffer a track that may be skipped.
+    if (PlaybackSettings.instance.dataSaver &&
+        await PlaybackSettings.instance.isMetered() == true) {
+      return;
+    }
     final downloaded = _downloadedTracks.any((item) => _sameTrack(item, next));
     if (downloaded) return;
 
@@ -2659,6 +2769,43 @@ class PlayerController extends ChangeNotifier {
   }
 
   static const int offlineBatch = 30;
+
+  /// Keeps [offlineBatch] recommendations saved while on Wi-Fi, if enabled.
+  Future<void> topUpOffline() async {
+    final settings = PlaybackSettings.instance;
+    await settings.load();
+    if (!settings.autoOffline || await settings.isMetered() != false) return;
+    final have = playlistById(offlinePlaylistId)?.tracks.length ?? 0;
+    if (have < offlineBatch) {
+      await downloadRecommendations(count: offlineBatch - have);
+    }
+  }
+
+  Future<int> downloadedBytes() async {
+    var total = 0;
+    for (final path
+        in savedTracks.map((track) => track.localAudioPath).toSet()) {
+      if (path == null) continue;
+      try {
+        total += await File(path).length();
+      } catch (_) {
+        // A missing file takes no space.
+      }
+    }
+    return total;
+  }
+
+  Future<void> removeAllDownloads({bool offlineOnly = false}) async {
+    cancelOfflineDownload();
+    for (final id in [
+      offlinePlaylistId,
+      if (!offlineOnly) downloadsPlaylistId,
+    ]) {
+      for (final track in [...?playlistById(id)?.tracks]) {
+        await removeTrackFromPlaylist(id, track);
+      }
+    }
+  }
   bool _savingOffline = false;
   String? _offlineStatus;
 

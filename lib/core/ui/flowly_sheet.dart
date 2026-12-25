@@ -119,3 +119,70 @@ class FlowLySheet extends StatelessWidget {
         ),
       );
 }
+
+class SheetOption {
+  const SheetOption(
+    this.label, {
+    required this.onTap,
+    this.description,
+    this.selected = false,
+  });
+
+  final String label;
+  final String? description;
+  final bool selected;
+  final VoidCallback onTap;
+}
+
+/// A short list of choices; picking one closes the sheet.
+Future<void> showOptionsSheet(
+  BuildContext context, {
+  required String title,
+  required List<SheetOption> options,
+  String? subtitle,
+}) =>
+    showFlowLySheet<void>(
+      context,
+      (sheetContext) => Material(
+        color: const Color(0xFF17181D),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        clipBehavior: Clip.antiAlias,
+        child: SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+            children: [
+              Text(
+                title,
+                style:
+                    const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
+              ),
+              if (subtitle != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(subtitle,
+                      style: const TextStyle(color: Colors.white60)),
+                ),
+              const SizedBox(height: 8),
+              for (final option in options)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(option.label),
+                  subtitle: option.description == null
+                      ? null
+                      : Text(option.description!,
+                          style: const TextStyle(color: Colors.white54)),
+                  trailing: option.selected
+                      ? Icon(Icons.check_rounded, color: FlowLyAccent.color)
+                      : null,
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    option.onTap();
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );

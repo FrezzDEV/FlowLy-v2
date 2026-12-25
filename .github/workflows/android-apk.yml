@@ -38,6 +38,7 @@ jobs:
           content = manifest.read_text()
           permissions = """
               <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -301,16 +302,19 @@ jobs:
                   )
               }
 
-              fun resolveAudioStream(videoId: String): Map<String, Any> {
+              fun resolveAudioStream(videoId: String, quality: String): Map<String, Any> {
                   require(Regex("^[A-Za-z0-9_-]{11}$").matches(videoId)) { "Invalid YouTube video ID" }
                   initialize()
                   val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
-                  val stream = info.audioStreams
+                  val usable = info.audioStreams
                       .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.content.startsWith("https://") && it.format != null }
-                      .sortedWith(compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
+                  val preferred = usable.sortedWith(compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
                           if (it.format == MediaFormat.M4A) 0 else 1
                       }.thenByDescending { it.averageBitrate })
-                      .firstOrNull()
+                  val cap = when (quality) { "low" -> 70; "medium" -> 128; else -> null }
+                  val stream = (if (cap == null) preferred.firstOrNull()
+                      else usable.filter { it.averageBitrate in 1..cap }.maxByOrNull { it.averageBitrate }
+                          ?: usable.minByOrNull { it.averageBitrate })
                       ?: throw IllegalStateException("No direct audio stream was extracted")
                   return mapOf("url" to stream.content, "format" to (stream.format?.suffix ?: "unknown"), "bitrate" to stream.averageBitrate)
               }
@@ -349,18 +353,24 @@ jobs:
                               }
                               return@setMethodCallHandler
                           }
+                          if (call.method == "isMetered") {
+                              val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                              result.success(connectivity.isActiveNetworkMetered)
+                              return@setMethodCallHandler
+                          }
                           if (call.method != "resolveAudioStream") {
                               result.notImplemented()
                               return@setMethodCallHandler
                           }
                           val videoId = call.argument<String>("videoId")
+                          val quality = call.argument<String>("quality") ?: "high"
                           if (videoId.isNullOrBlank()) {
                               result.error("INVALID_VIDEO_ID", "videoId is required", null)
                               return@setMethodCallHandler
                           }
                           FlowLyExtractorExecutor.executor.execute {
                               try {
-                                  val stream = FlowLyNewPipe.resolveAudioStream(videoId)
+                                  val stream = FlowLyNewPipe.resolveAudioStream(videoId, quality)
                                   Handler(Looper.getMainLooper()).post { result.success(stream) }
                               } catch (error: Throwable) {
                                   Handler(Looper.getMainLooper()).post { result.error("NEWPIPE_EXTRACTION_FAILED", error.message ?: error.javaClass.name, null) }

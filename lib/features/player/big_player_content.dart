@@ -9,6 +9,7 @@ import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/metadata/track_metadata.dart';
 import '../../core/ui/flowly_sheet.dart';
 import 'artist_tap.dart';
+import 'sleep_timer_sheet.dart';
 import 'player_controller.dart';
 import 'vertical_track_label.dart';
 
@@ -857,6 +858,12 @@ class _BigPlayerContentState extends State<BigPlayerContent>
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               IconButton(
+                tooltip: 'Перемешать',
+                onPressed: _player.toggleShuffle,
+                color: _player.isShuffled ? Colors.white : Colors.white60,
+                icon: const Icon(Icons.shuffle_rounded),
+              ),
+              IconButton(
                 tooltip: switch (_player.repeatMode) {
                   PlaybackRepeatMode.off => 'Повтор выключен',
                   PlaybackRepeatMode.one => 'Повтор трека',
@@ -874,6 +881,12 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onOpenLyrics,
                 child: const _LyricsLetterButton(),
+              ),
+              IconButton(
+                tooltip: 'Таймер сна',
+                onPressed: () => unawaited(showSleepTimerSheet(context)),
+                color: _player.hasSleepTimer ? Colors.white : Colors.white60,
+                icon: const Icon(Icons.bedtime_outlined),
               ),
               IconButton(
                 tooltip: 'Очередь',

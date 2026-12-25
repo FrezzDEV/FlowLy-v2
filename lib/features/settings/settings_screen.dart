@@ -7,6 +7,7 @@ import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../auth/auth_screen.dart';
 import '../player/player_controller.dart';
+import 'playback_section.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -211,7 +212,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 24),
             const _SettingsSectionTitle('Воспроизведение'),
             const SizedBox(height: 8),
-            const _SettingsRow(icon: Icons.high_quality_outlined, title: 'Качество звука', subtitle: 'Настройка станет доступна после подключения аудиосервиса'),
+            const PlaybackSection(),
+            const SizedBox(height: 24),
+            const _SettingsSectionTitle('Офлайн'),
+            const SizedBox(height: 8),
+            const OfflineSection(),
             const SizedBox(height: 24),
             const _SettingsSectionTitle('Уведомления'),
             const SizedBox(height: 8),

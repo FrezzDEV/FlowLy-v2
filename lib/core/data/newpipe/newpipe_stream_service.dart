@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import '../../settings/playback_settings.dart';
+
 class ResolvedAudioStream {
   const ResolvedAudioStream({required this.url, required this.extension});
 
@@ -14,9 +16,10 @@ class NewPipeStreamService {
       MethodChannel('com.frezzdev.flowly/newpipe');
 
   Future<ResolvedAudioStream> resolveAudioStream(String videoId) async {
+    final quality = await PlaybackSettings.instance.streamQuality();
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'resolveAudioStream',
-      <String, dynamic>{'videoId': videoId},
+      <String, dynamic>{'videoId': videoId, 'quality': quality.name},
     ).timeout(
       const Duration(seconds: 25),
       onTimeout: () => throw PlatformException(
