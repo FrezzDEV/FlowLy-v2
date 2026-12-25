@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import '../metadata/cover_url.dart';
 
 class DeezerTrackData {
   const DeezerTrackData({
@@ -343,7 +344,7 @@ class DeezerService {
         artist: artistName,
         album: albumName,
         durationSeconds: duration,
-        albumCoverUrl: albumCover,
+        albumCoverUrl: highResCover(albumCover),
         artistImageUrl: artistPicture,
         artistId: artistId,
         albumId: albumId,

@@ -6,6 +6,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/data/api/flowly_api_service.dart';
+import '../../core/data/metadata/track_metadata.dart';
+import 'artist_tap.dart';
 import 'player_controller.dart';
 import 'vertical_track_label.dart';
 
@@ -39,7 +41,7 @@ class BigPlayerContent extends StatefulWidget {
   final PlayerController player;
   final bool active;
   final VoidCallback onOpenLyrics;
-  final VoidCallback onOpenArtist;
+  final ValueChanged<ArtistCredit> onOpenArtist;
 
   @override
   State<BigPlayerContent> createState() => _BigPlayerContentState();
@@ -71,6 +73,37 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   bool _reduceMotion = false;
 
   PlayerController get _player => widget.player;
+  Widget _artistLine(BuildContext context) {
+    const style = TextStyle(color: Colors.white70, fontSize: 16);
+    final metadata = TrackMetadataService.instance;
+    final track = _track.playerTrack;
+    final text = track == null ? _track.artist : metadata.artistLine(track);
+    return GestureDetector(
+      key: const ValueKey('big-player-artist'),
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (details) {
+        if (track == null) return;
+        final credits = metadata.creditsFor(track);
+        final index = artistIndexAt(
+          names: [for (final credit in credits) credit.name],
+          dx: details.localPosition.dx,
+          style: DefaultTextStyle.of(context).style.merge(style),
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        widget.onOpenArtist(credits[index]);
+      },
+      child: VerticalTrackLabel(
+        text: text,
+        trackKey: _track.id,
+        height: 24,
+        duration: _reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 210),
+        style: style,
+      ),
+    );
+  }
+
   double get _durationSeconds =>
       math.max(1.0, _player.currentPlaybackDuration.inMilliseconds / 1000.0);
 
@@ -678,22 +711,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          GestureDetector(
-                            key: const ValueKey('big-player-artist'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: widget.onOpenArtist,
-                            child: VerticalTrackLabel(
-                              text: _track.artist,
-                              trackKey: _track.id,
-                              height: 24,
-                              duration: _reduceMotion
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 210),
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 16,
-                              ),
-                            ),
+                          ListenableBuilder(
+                            listenable: TrackMetadataService.instance,
+                            builder: (context, _) => _artistLine(context),
                           ),
                           if (_player.playbackError != null)
                             Expanded(

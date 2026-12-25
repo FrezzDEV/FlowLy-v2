@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:flutter/material.dart';
 import '../../core/data/lyrics/lrclib_service.dart';
+import '../../core/data/metadata/cover_url.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -76,6 +77,8 @@ class PlayerTrack {
   // reflects the complete catalog track, never the 30-second preview limit.
   Duration get playbackDuration => duration;
 }
+
+String? _largeCover(String? url) => url == null ? null : highResCover(url);
 
 class MusicPlaylist {
   MusicPlaylist({
@@ -830,7 +833,7 @@ class PlayerController extends ChangeNotifier {
       color: const Color(0xFF343943),
       icon: Icons.music_note_rounded,
       duration: Duration(seconds: intValue(raw['duration']) ?? 0),
-      imageUrl: raw['imageUrl']?.toString(),
+      imageUrl: _largeCover(raw['imageUrl']?.toString()),
       previewUrl: raw['previewUrl']?.toString(),
       deezerId: intValue(raw['deezerId']),
       deezerLink: raw['deezerLink']?.toString(),
@@ -1062,7 +1065,7 @@ class PlayerController extends ChangeNotifier {
           color: const Color(0xFF343943),
           icon: Icons.music_note_rounded,
           duration: Duration(seconds: duration is num ? duration.toInt() : 0),
-          imageUrl: (album['cover_xl'] ?? album['cover_big'])?.toString(),
+          imageUrl: _largeCover((album['cover_xl'] ?? album['cover_big'])?.toString()),
           previewUrl: (item['preview'] ?? '').toString().isEmpty
               ? null
               : (item['preview'] ?? '').toString(),
@@ -2139,7 +2142,7 @@ class PlayerController extends ChangeNotifier {
       color: const Color(0xFF343943),
       icon: Icons.music_note_rounded,
       duration: Duration(seconds: duration is num ? duration.toInt() : 0),
-      imageUrl: cover.isEmpty ? null : cover,
+      imageUrl: cover.isEmpty ? null : highResCover(cover),
       previewUrl: preview.isEmpty ? null : preview,
       deezerId: id.toInt(),
       deezerLink: item['link']?.toString(),

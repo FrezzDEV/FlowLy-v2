@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'core/data/metadata/track_metadata.dart';
 import 'core/theme/flowly_accent.dart';
 
 import 'features/home/home_screen.dart';
@@ -173,11 +174,13 @@ class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
-  void _openCurrentArtist() {
+  Future<void> _openCurrentArtist(ArtistCredit tapped) async {
     final track = PlayerController.instance.currentTrack;
+    final artist = await TrackMetadataService.instance.resolveArtist(tapped);
+    if (!mounted) return;
     _selectTab(1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _searchScreenKey.currentState?.openArtistFromPlayer(track);
+      _searchScreenKey.currentState?.openArtistFromPlayer(track, artist);
     });
   }
 

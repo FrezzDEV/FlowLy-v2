@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
+import '../../core/data/metadata/track_metadata.dart';
 import 'animated_music_player.dart' show AlbumCover;
 import 'big_player_content.dart';
 import 'lyrics_overlay.dart';
@@ -21,7 +22,7 @@ class DraggableView extends StatefulWidget {
   });
 
   final ValueChanged<bool>? onOpenStateChanged;
-  final VoidCallback? onOpenArtist;
+  final ValueChanged<ArtistCredit>? onOpenArtist;
 
   @override
   State<DraggableView> createState() => DraggableViewState();
@@ -320,15 +321,19 @@ class DraggableViewState extends State<DraggableView>
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              VerticalTrackLabel(
-                                key: const ValueKey('mini-artist-label'),
-                                text: track.artist,
-                                trackKey: '${track.title}|${track.artist}',
-                                height: 17,
-                                duration: const Duration(milliseconds: 210),
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
+                              ListenableBuilder(
+                                listenable: TrackMetadataService.instance,
+                                builder: (context, _) => VerticalTrackLabel(
+                                  key: const ValueKey('mini-artist-label'),
+                                  text: TrackMetadataService.instance
+                                      .artistLine(track),
+                                  trackKey: '${track.title}|${track.artist}',
+                                  height: 17,
+                                  duration: const Duration(milliseconds: 210),
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ),
                             ],
@@ -390,7 +395,8 @@ class DraggableViewState extends State<DraggableView>
                                 child: BigPlayerContent(
                                   player: _player, active: t > .5,
                                   onOpenLyrics: openLyrics,
-                                  onOpenArtist: () => widget.onOpenArtist?.call(),
+                                  onOpenArtist: (credit) =>
+                                      widget.onOpenArtist?.call(credit),
                                 ),
                               ),
                             ),

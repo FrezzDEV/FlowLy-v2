@@ -257,7 +257,9 @@ class LrclibService {
     final response = await http.get(uri, headers: {
       'User-Agent': 'FlowLy/0.1.0 (https://github.com/FrezzDEV/FlowLy-v2)',
     }).timeout(const Duration(seconds: 12));
-    if (response.statusCode == 404) return null;
+    if (response.statusCode == 404) {
+      return _fetchByLooseMatch(title, artist, duration);
+    }
     if (response.statusCode == 429) {
       throw Exception('LRCLIB: превышен лимит запросов');
     }
@@ -267,8 +269,79 @@ class LrclibService {
     final data = jsonDecode(response.body);
     if (data is! Map<String, dynamic>) return null;
     return _parseLyrics(
-      data['plainLyrics'] as String?,
-      data['syncedLyrics'] as String?,
+          data['plainLyrics'] as String?,
+          data['syncedLyrics'] as String?,
+        ) ??
+        await _fetchByLooseMatch(title, artist, duration);
+  }
+
+  /// The exact lookup misses when the title carries "(feat. …)" or the artist
+  /// line lists several people, so search again with the bare names.
+  Future<TrackLyrics?> _fetchByLooseMatch(
+    String title,
+    String artist,
+    Duration duration,
+  ) async {
+    final uri = Uri.https('lrclib.net', '/api/search', {
+      'track_name': lyricsSearchTitle(title),
+      'artist_name': lyricsSearchArtist(artist),
+    });
+    final response = await http.get(uri, headers: {
+      'User-Agent': 'FlowLy/0.1.0 (https://github.com/FrezzDEV/FlowLy-v2)',
+    }).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) return null;
+    final data = jsonDecode(response.body);
+    if (data is! List) return null;
+    final best = pickLyricsMatch(data.whereType<Map>(), duration);
+    if (best == null) return null;
+    return _parseLyrics(
+      best['plainLyrics'] as String?,
+      best['syncedLyrics'] as String?,
     );
   }
+}
+
+String lyricsSearchTitle(String title) {
+  final clean = title
+      .replaceAll(
+        RegExp(
+          r'\s*[\(\[][^\)\]]*\b(feat|ft|prod|official|video|audio|lyric|remaster|клип|премьера)[^\)\]]*[\)\]]',
+          caseSensitive: false,
+        ),
+        '',
+      )
+      .replaceAll(RegExp(r'\s+(feat\.|ft\.|prod\. by)\s.*$', caseSensitive: false), '')
+      .trim();
+  return clean.isEmpty ? title : clean;
+}
+
+String lyricsSearchArtist(String artist) => artist
+    .split(RegExp(r',|;|\s+(feat\.?|ft\.)\s+', caseSensitive: false))
+    .first
+    .trim();
+
+/// The closest result by length, preferring synced text. A length more than
+/// five seconds off is another version, whose lines would not line up.
+Map<dynamic, dynamic>? pickLyricsMatch(
+  Iterable<Map<dynamic, dynamic>> rows,
+  Duration duration,
+) {
+  Map<dynamic, dynamic>? best;
+  var bestScore = double.infinity;
+  for (final row in rows) {
+    final synced = '${row['syncedLyrics'] ?? ''}'.trim().isNotEmpty;
+    if (!synced && '${row['plainLyrics'] ?? ''}'.trim().isEmpty) continue;
+    final length = row['duration'];
+    var off = 0.0;
+    if (duration.inSeconds > 0 && length is num) {
+      off = (length - duration.inSeconds).abs().toDouble();
+      if (off > 5) continue;
+    }
+    final score = off + (synced ? 0 : 100);
+    if (score < bestScore) {
+      best = row;
+      bestScore = score;
+    }
+  }
+  return best;
 }
