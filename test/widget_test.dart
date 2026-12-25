@@ -251,6 +251,15 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The category chips stay visible offline, so this row is further down.
+    await tester.scrollUntilVisible(
+      find.text('Внешний вид'),
+      240,
+      scrollable: find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
     expect(find.text('Внешний вид'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Язык'),
