@@ -5,7 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../player/player_controller.dart';
-import 'track_badges.dart';
+import '../artist/popular_tracks.dart';
 
 enum _ArtistSection { tracks, albums, similar, about }
 
@@ -175,31 +175,6 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     );
   }
 
-  Widget _trackRow(DeezerTrackData item) {
-    final track = _toPlayerTrack(item);
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      dense: true,
-      minLeadingWidth: 50,
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: item.albumCoverUrl.isEmpty
-            ? const SizedBox(width: 50, height: 50, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.music_note_rounded, color: Colors.white54)))
-            : CachedNetworkImage(imageUrl: item.albumCoverUrl, width: 50, height: 50, fit: BoxFit.cover, memCacheWidth: 150),
-      ),
-      title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-      subtitle: BadgedSubtitle(track: track, text: item.artist,
-          style: const TextStyle(color: Colors.white54, fontSize: 12)),
-      trailing: IconButton(
-        tooltip: 'Слушать трек',
-        onPressed: () => PlayerController.instance.playTrack(track),
-        icon: const Icon(Icons.play_arrow_rounded, color: Colors.white70),
-      ),
-      onTap: () => PlayerController.instance.playTrack(track),
-    );
-  }
-
   Widget _albumGrid() {
     if (_albums.isEmpty) return const _EmptySection(label: 'Альбомы не найдены');
     return GridView.builder(
@@ -266,13 +241,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     switch (_section) {
       case _ArtistSection.tracks:
         if (_tracks.isEmpty) return const _EmptySection(label: 'Популярные треки не найдены');
-        return Column(children: [
-          const Align(alignment: Alignment.centerLeft, child: Padding(
-            padding: EdgeInsets.only(bottom: 5),
-            child: Text('Популярные треки', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          )),
-          for (final track in _tracks) _trackRow(track),
-        ]);
+        return PopularTracks(tracks: _tracks.map(_toPlayerTrack).toList());
       case _ArtistSection.albums:
         return _albumGrid();
       case _ArtistSection.similar:

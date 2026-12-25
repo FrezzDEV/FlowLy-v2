@@ -18,6 +18,7 @@ import '../../core/data/newpipe/newpipe_stream_service.dart';
 import '../../core/data/lastfm/lastfm_service.dart';
 import '../../core/data/providers/audius/audius_provider.dart';
 import '../../core/data/providers/common/stream_provider.dart';
+import '../library/backup.dart';
 import '../library/playlist_import.dart';
 import 'fade.dart';
 import 'favorite_artists.dart';
@@ -904,6 +905,92 @@ class PlayerController extends ChangeNotifier {
     _refreshRecommendations();
     notifyListeners();
     await _persistHistory();
+  }
+
+  String exportBackup() {
+    final settings = PlaybackSettings.instance;
+    Map<String, dynamic> portable(PlayerTrack track) =>
+        Map<String, dynamic>.from(_trackToJson(track))
+          ..remove('localAudioPath')
+          ..remove('localArtworkPath');
+    return Backup(
+      playlists: [
+        for (final playlist in _playlists)
+          if (playlist.id != downloadsPlaylistId &&
+              playlist.id != offlinePlaylistId)
+            <String, dynamic>{
+              'id': playlist.id,
+              'name': playlist.name,
+              'isBookmarked': playlist.isBookmarked,
+              'tracks': playlist.tracks.map(portable).toList(),
+            },
+      ],
+      artists: _favoriteArtists,
+      excludedTags: _excludedTags.toList(),
+      settings: <String, dynamic>{
+        'quality': settings.quality.name,
+        'dataSaver': settings.dataSaver,
+        'fadeSeconds': settings.fadeSeconds,
+        'autoOffline': settings.autoOffline,
+      },
+    ).encode(DateTime.now());
+  }
+
+  /// Adds what the backup holds and removes nothing. Returns how many tracks
+  /// were added.
+  Future<int> restoreBackup(String text) async {
+    final backup = Backup.decode(text);
+    var added = 0;
+    final updated = [..._playlists];
+    for (final item in backup.playlists) {
+      final id = item['id'] as String;
+      if (id == downloadsPlaylistId || id == offlinePlaylistId) continue;
+      var index = updated.indexWhere((playlist) => playlist.id == id);
+      if (index < 0) {
+        updated.add(MusicPlaylist(
+          id: id,
+          name: item['name'] as String,
+          isBookmarked: item['isBookmarked'] == true,
+        ));
+        index = updated.length - 1;
+      }
+      final tracks = [...updated[index].tracks];
+      for (final row in item['tracks'] as List) {
+        if (row is! Map) continue;
+        final track = _trackFromJson(<String, dynamic>{
+          ...Map<String, dynamic>.from(row),
+          'localAudioPath': null,
+          'localArtworkPath': null,
+        });
+        if (track == null || tracks.any((old) => _sameTrack(old, track))) {
+          continue;
+        }
+        tracks.add(track);
+        added++;
+      }
+      updated[index] = updated[index].copyWith(tracks: tracks);
+    }
+    _playlists = updated;
+    notifyListeners();
+    await _persistPlaylists();
+
+    await setFavoriteArtists([..._favoriteArtists, ...backup.artists]);
+    await setExcludedTags({..._excludedTags, ...backup.excludedTags});
+    final settings = PlaybackSettings.instance;
+    final saved = backup.settings;
+    for (final quality in AudioQuality.values) {
+      if (quality.name == saved['quality']) await settings.setQuality(quality);
+    }
+    if (saved['dataSaver'] is bool) {
+      await settings.setDataSaver(saved['dataSaver'] as bool);
+    }
+    if (saved['fadeSeconds'] is int) {
+      await settings.setFadeSeconds(saved['fadeSeconds'] as int);
+    }
+    if (saved['autoOffline'] is bool) {
+      await settings.setAutoOffline(saved['autoOffline'] as bool);
+    }
+    return added;
   }
 
   Map<String, Object?> _trackToJson(PlayerTrack track) => <String, Object?>{

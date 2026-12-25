@@ -25,7 +25,12 @@ class BadgedSubtitle extends StatelessWidget {
           final metadata = TrackMetadataService.instance.of(track);
           return Row(
             children: [
-              if (metadata.explicit) _badge('E', Colors.white24, Colors.white),
+              if (metadata.explicit)
+                const Padding(
+                  padding: EdgeInsets.only(right: 5),
+                  child: Icon(Icons.explicit_rounded,
+                      size: 17, color: Colors.white54, semanticLabel: '18+'),
+                ),
               if (isNewRelease(metadata.releaseDate, DateTime.now()))
                 _badge(
                   'Новый',

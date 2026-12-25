@@ -76,7 +76,11 @@ class _BigPlayerContentState extends State<BigPlayerContent>
 
   PlayerController get _player => widget.player;
   Widget _artistLine(BuildContext context) {
-    const style = TextStyle(color: Colors.white70, fontSize: 16);
+    const style = TextStyle(
+      color: Colors.white70,
+      fontSize: 16,
+      fontWeight: FontWeight.w400,
+    );
     final metadata = TrackMetadataService.instance;
     final track = _track.playerTrack;
     final text = metadata.artistLine(track);

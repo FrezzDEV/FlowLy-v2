@@ -8,6 +8,7 @@ import '../../core/data/metadata/track_metadata.dart';
 import '../auth/auth_screen.dart';
 import '../player/player_controller.dart';
 import 'artist_grid.dart';
+import 'backup_section.dart';
 import 'excluded_tag_chips.dart';
 import 'playback_section.dart';
 
@@ -97,6 +98,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _loadError = 'Не удалось синхронизировать настройки рекомендаций; локальный список сохранён';
       });
     }
+  }
+
+  void _applyRestored() {
+    if (!mounted) return;
+    setState(() {
+      _preferredArtists
+        ..clear()
+        ..addAll(_player.favoriteArtists);
+      _excludedTags
+        ..clear()
+        ..addAll(_player.excludedTags);
+    });
+    unawaited(_savePreferences());
   }
 
   Future<void> _savePreferences() async {
@@ -217,6 +231,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const _SettingsSectionTitle('Офлайн'),
             const SizedBox(height: 8),
             const OfflineSection(),
+            const SizedBox(height: 24),
+            const _SettingsSectionTitle('Резервная копия'),
+            const SizedBox(height: 8),
+            BackupSection(onRestored: _applyRestored),
             const SizedBox(height: 24),
             const _SettingsSectionTitle('Уведомления'),
             const SizedBox(height: 8),
