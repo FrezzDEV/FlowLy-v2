@@ -420,7 +420,8 @@ class PlaylistDetailScreen extends StatelessWidget {
                             track.title == controller.currentTrack.title &&
                             track.artist == controller.currentTrack.artist;
                         final itemId =
-                            '$playlistId:${track.deezerId ?? track.title}:${track.artist}';
+                            '$playlistId:${track.deezerId ?? track.videoId ?? track.title}:'
+                            '${track.artist}';
                         return Dismissible(
                           key: ValueKey('dismiss:$itemId'),
                           direction: DismissDirection.endToStart,

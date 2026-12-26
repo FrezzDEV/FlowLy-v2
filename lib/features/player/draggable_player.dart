@@ -189,7 +189,7 @@ class DraggableViewState extends State<DraggableView>
     final step = miniSwipeStep(_swipe.value, details.primaryVelocity ?? 0);
     _swipe.value = 0;
     if (step > 0) _player.next();
-    if (step < 0) _player.previous();
+    if (step < 0) _player.previous(restart: false);
   }
 
   double _remap(double value, double start, double end) =>

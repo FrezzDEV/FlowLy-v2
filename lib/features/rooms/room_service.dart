@@ -229,7 +229,10 @@ class RoomService extends ChangeNotifier {
     if (track == null) return;
     final current = player.currentTrack;
     if (current.title != track.title || current.artist != track.artist) {
-      if (!state.playing) return;
+      if (!state.playing) {
+        if (player.isPlaying) await player.togglePlay();
+        return;
+      }
       final queue = [
         track,
         ...state.upcoming

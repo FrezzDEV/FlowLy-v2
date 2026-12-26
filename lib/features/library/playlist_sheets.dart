@@ -488,21 +488,13 @@ Future<void> showSaveTrackToPlaylistSheet(
                 title: Text(playlist.name),
                 subtitle: Text('${playlist.tracks.length} треков'),
                 trailing: Icon(
-                  playlist.tracks.any(
-                    (item) =>
-                        item.title == track.title &&
-                        item.artist == track.artist,
-                  )
+                  controller.playlistContains(playlist, track)
                       ? Icons.check_circle_rounded
                       : Icons.add_circle_outline_rounded,
                   color: FlowLyAccent.color,
                 ),
                 onTap: () async {
-                  final alreadyInPlaylist = playlist.tracks.any(
-                    (item) =>
-                        item.title == track.title &&
-                        item.artist == track.artist,
-                  );
+                  final alreadyInPlaylist = controller.playlistContains(playlist, track);
                   if (alreadyInPlaylist) {
                     await controller.removeTrackFromPlaylist(playlist.id, track);
                   } else {

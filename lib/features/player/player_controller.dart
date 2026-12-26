@@ -382,6 +382,9 @@ class PlayerController extends ChangeNotifier {
   List<PlayerTrack> get recommendations =>
       List<PlayerTrack>.unmodifiable(_recommendations);
 
+  bool playlistContains(MusicPlaylist playlist, PlayerTrack track) =>
+      playlist.tracks.any((item) => _sameTrack(item, track));
+
   bool isTrackFavorite(PlayerTrack track) =>
       playlistById(favoritesPlaylistId)?.tracks.any(
         (item) => _sameTrack(item, track),
@@ -2899,7 +2902,9 @@ class PlayerController extends ChangeNotifier {
       final root = await getApplicationSupportDirectory();
       final directory = Directory('${root.path}/FlowLy/artwork');
       await directory.create(recursive: true);
-      final name = track.deezerId?.toString() ?? Uri.encodeComponent('${track.artist}_${track.title}').replaceAll('/', '_');
+      final name = track.deezerId?.toString() ??
+          track.videoId ??
+          Uri.encodeComponent('${track.artist}_${track.title}').replaceAll('/', '_');
       final file = File('${directory.path}/$name.jpg');
       await file.writeAsBytes(response.bodyBytes, flush: true);
       return track.copyWith(localArtworkPath: file.path);
@@ -3071,6 +3076,10 @@ class PlayerController extends ChangeNotifier {
 
     for (final track in list) {
       report(track);
+      if (_activeDownloads.containsKey(_downloadKey(track))) {
+        done++;
+        continue;
+      }
       final existing = playlistById(downloadsPlaylistId)?.tracks
           .where((item) => _sameTrack(item, track))
           .cast<PlayerTrack?>()
@@ -3254,6 +3263,13 @@ class PlayerController extends ChangeNotifier {
   Future<void> _rememberSource(PlayerTrack track, String videoId) async {
     if (track.videoId == null || track.videoId == videoId) return;
     if (videoId.length != 11) return;
+    PlayerTrack replaced(PlayerTrack item) => item.videoId == track.videoId
+        ? item.copyWith(videoId: videoId)
+        : item;
+    // The playing and queued copies too, or the heart and the queue would no
+    // longer recognise the track.
+    _currentTrack = replaced(_currentTrack);
+    _playQueue = [for (final item in _playQueue) replaced(item)];
     var changed = false;
     _playlists = [
       for (final playlist in _playlists)
@@ -3465,7 +3481,6 @@ class PlayerController extends ChangeNotifier {
     final request = ++_audioRequest;
     final resumeAt = _audioPlayer.position;
     try {
-      // A dead upload is replaced by the next matching one.
       final videoId = _currentTrack.videoId ??
           await FlowLyApiService.instance
               .resolveYouTubeVideoId(_currentTrack.deezerId!, refresh: true);
@@ -3621,14 +3636,16 @@ class PlayerController extends ChangeNotifier {
     unawaited(_playNextFromQueue());
   }
 
-  void previous() {
+  /// With [restart], a press well into a song starts it over first.
+  void previous({bool restart = true}) {
     final track = _currentTrack;
     final currentPosition = position;
     final playbackLength = currentPlaybackDuration;
 
     // For normal-length tracks, the first press restarts the song. A second
     // press at the beginning moves to the previous queue item.
-    if (playbackLength > const Duration(seconds: 20) &&
+    if (restart &&
+        playbackLength > const Duration(seconds: 20) &&
         currentPosition > const Duration(seconds: 3)) {
       unawaited(_audioPlayer.seek(Duration.zero));
       _progress = 0;
