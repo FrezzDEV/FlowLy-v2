@@ -186,9 +186,11 @@ class _NewReleasesSectionState extends State<NewReleasesSection> {
     _loading = true;
     final releases = await _loadReleases();
     _loading = false;
+    final changed = favorites != _cacheFor;
     _cacheFor = favorites;
     _loadedAt = DateTime.now();
-    if (releases.isEmpty) return;
+    // A failed reload keeps what is shown, unless it is for other artists.
+    if (releases.isEmpty && !changed) return;
     _cache = releases;
     if (mounted) setState(() {});
   }

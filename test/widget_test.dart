@@ -285,6 +285,17 @@ void main() {
     expect(find.text('Твои любимые треки'), findsOneWidget);
   });
 
+  testWidgets('system back closes the opened screen, not the app', (tester) async {
+    await tester.pumpWidget(const FlowLyApp());
+    await tester.tap(find.text('Избранное').first);
+    await pumpUi(tester);
+    expect(find.byType(PlaylistDetailScreen), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await pumpUi(tester);
+    expect(find.byType(PlaylistDetailScreen), findsNothing);
+  });
+
   testWidgets('track without a Deezer preview does not fake playback', (tester) async {
     final player = PlayerController.instance;
     final track = PlayerController.catalog.first;

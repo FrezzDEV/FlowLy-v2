@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'core/data/metadata/track_metadata.dart';
 import 'core/theme/flowly_accent.dart';
@@ -194,8 +195,11 @@ class _AppShellState extends State<AppShell> {
     _selectedTab.value = index;
   }
 
+  /// Back closes the topmost thing: the lyrics, the big player, a screen,
+  /// the search, the tab, and only then the app.
   void _handleSystemBack(bool didPop) {
     if (didPop) return;
+    if (draggablePlayerKey.currentState?.handleSystemBack() ?? false) return;
     final navigator = _contentNavigatorKey.currentState;
     if (navigator?.canPop() == true) {
       navigator!.pop();
@@ -205,16 +209,19 @@ class _AppShellState extends State<AppShell> {
         (_searchScreenKey.currentState?.handleSystemBack() ?? false)) {
       return;
     }
-    if (_selected != 0) _selectTab(0);
+    if (_selected != 0) {
+      _selectTab(0);
+      return;
+    }
+    SystemNavigator.pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope<void>(
-      // In non-home tabs, Android Back navigates within FlowLy instead of
-      // immediately popping the root route and sending the app to background.
-      canPop: _selected == 0,
+      // The screens live in a nested navigator, so Back is handled here.
+      canPop: false,
       onPopInvokedWithResult: (didPop, result) => _handleSystemBack(didPop),
       child: Stack(
       children: [

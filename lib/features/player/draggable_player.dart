@@ -108,6 +108,19 @@ class DraggableViewState extends State<DraggableView>
     }
   }
 
+  /// Android Back: true when the lyrics or the big player took it.
+  bool handleSystemBack() {
+    if (_lyricsProgress.value > 0.01) {
+      closeLyrics();
+      return true;
+    }
+    if (_progress.value > 0.01) {
+      close();
+      return true;
+    }
+    return false;
+  }
+
   Future<void> openLyrics() async {
     if (!mounted ||
         _transitionLocked ||
