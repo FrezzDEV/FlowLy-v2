@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/deezer/deezer_service.dart';
+import '../../core/settings/playback_settings.dart';
 import '../../core/data/metadata/track_metadata.dart';
 import '../auth/auth_screen.dart';
 import '../player/player_controller.dart';
@@ -313,10 +314,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
-              const _SettingsRow(
+              _SettingsRow(
                 icon: Icons.palette_outlined,
                 title: 'Внешний вид',
                 subtitle: 'Тема оформления приложения',
+                onTap: () => _openPage(
+                    'Внешний вид', () => const [_AppearanceSection()]),
               ),
               const _SettingsRow(
                 icon: Icons.language_rounded,
@@ -344,6 +347,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ]),
           ],
+        ),
+      );
+}
+
+class _AppearanceSection extends StatelessWidget {
+  const _AppearanceSection();
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: PlaybackSettings.instance,
+        builder: (context, _) => SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          secondary: const _SettingsIcon(Icons.gradient_rounded),
+          title: const Text('Заливка нижней панели'),
+          subtitle: const Text(
+            'Размытая обложка трека, как у мини-плеера',
+            style: TextStyle(color: Color(0xFF9B9DA4)),
+          ),
+          value: PlaybackSettings.instance.barFill,
+          onChanged: PlaybackSettings.instance.setBarFill,
         ),
       );
 }

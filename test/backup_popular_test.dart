@@ -37,6 +37,13 @@ void main() {
     ));
     expect(find.text('Song 3'), findsOneWidget);
     expect(find.text('Song 4'), findsNothing);
+    await tester.drag(
+      find.byKey(const ValueKey('top-tracks-pages')),
+      const Offset(-600, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Song 4'), findsOneWidget);
+    expect(find.text('Song 3'), findsNothing);
     await tester.tap(find.text('Смотреть все'));
     await tester.pumpAndSettle();
     expect(find.text('Song 4'), findsOneWidget);

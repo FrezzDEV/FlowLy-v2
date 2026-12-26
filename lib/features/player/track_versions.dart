@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
+import '../../core/data/newpipe/newpipe_stream_service.dart';
+import '../library/playlist_import.dart';
 import 'favorite_artists.dart';
 import 'player_controller.dart';
 import 'radio_queue.dart';
@@ -69,14 +71,56 @@ Map<TrackVersion, List<PlayerTrack>> groupVersions(
   return result;
 }
 
+/// A YouTube Music search row as a track. Its title is the song's name, so it
+/// is split at a dash only when what stands before the dash is the artist.
+PlayerTrack? versionFromYoutube(YoutubeItem item, String artist) {
+  if (item.videoId.length != 11 || item.title.isEmpty) return null;
+  final split = youtubeEntry(item.title, item.uploader);
+  final named = creditsArtist(split.artist, artist);
+  final channel = youtubeEntry('', item.uploader).artist;
+  return PlayerTrack(
+    title: named ? split.title : item.title,
+    artist: named ? split.artist : channel,
+    color: const Color(0xFF343943),
+    icon: Icons.music_note_rounded,
+    duration: Duration(seconds: item.duration),
+    // Google's image links carry their size; ask for a sharp one.
+    imageUrl: item.thumbnail.isEmpty
+        ? null
+        : item.thumbnail
+            .replaceFirst(RegExp(r'=w\d+-h\d+'), '=w544-h544'),
+    videoId: item.videoId,
+  );
+}
+
+/// Recordings of the song found by YouTube Music; Deezer when it is silent.
+Future<List<PlayerTrack>> _findVersions(PlayerTrack track) async {
+  final artist = primaryArtist(track.artist);
+  final query = '$artist ${baseTitle(track.title)}';
+  final answers = await Future.wait([
+    for (final kind in ['', ' remix', ' live', ' acoustic', ' instrumental'])
+      NewPipeStreamService.instance
+          .searchMusic('$query$kind')
+          .catchError((Object _) => <YoutubeItem>[]),
+  ]);
+  final found = <PlayerTrack>[];
+  final seen = <String>{};
+  for (final item in answers.expand((rows) => rows)) {
+    final version = versionFromYoutube(item, artist);
+    if (version != null && seen.add(item.videoId)) found.add(version);
+  }
+  if (groupVersions(track, found).values.expand((rows) => rows).length > 1) {
+    return found;
+  }
+  final rows = await DeezerService.instance.searchTracks(query, limit: 50);
+  return [
+    ...found,
+    ...rows.map(PlayerController.instance.trackFromDeezer),
+  ];
+}
+
 Future<void> showVersionsSheet(BuildContext context, PlayerTrack track) {
-  final rows = DeezerService.instance
-      .searchTracks(
-          '${primaryArtist(track.artist)} ${baseTitle(track.title)}',
-          limit: 50)
-      .then((found) => found
-          .map(PlayerController.instance.trackFromDeezer)
-          .toList(growable: false));
+  final rows = _findVersions(track);
   return showModalBottomSheet<void>(
     context: context,
     useRootNavigator: true,

@@ -34,6 +34,20 @@ void main() {
     });
   });
 
+  test('YouTube Music rows keep the song name', () {
+    final remix = versionFromYoutube(
+      (videoId: 'abcdefghijk', title: 'Song - Remix', uploader: 'Band - Topic', duration: 200, thumbnail: ''),
+      'Band',
+    )!;
+    expect(remix.title, 'Song - Remix');
+    expect(remix.artist, 'Band');
+    final upload = versionFromYoutube(
+      (videoId: 'abcdefghijk', title: 'Band - Song (Live)', uploader: 'Fan', duration: 200, thumbnail: ''),
+      'Band',
+    )!;
+    expect(upload.title, 'Song (Live)');
+  });
+
   test('listening is summed by month, artist and genre', () {
     final first = MonthStats()
       ..add(

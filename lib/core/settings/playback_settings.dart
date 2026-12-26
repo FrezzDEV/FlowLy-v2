@@ -23,17 +23,20 @@ class PlaybackSettings extends ChangeNotifier {
   static const _saverKey = 'flowly.audio.data_saver.v1';
   static const _fadeKey = 'flowly.audio.fade_seconds.v1';
   static const _autoOfflineKey = 'flowly.offline.auto.v1';
+  static const _barFillKey = 'flowly.look.bar_fill.v1';
 
   AudioQuality _quality = AudioQuality.high;
   bool _dataSaver = false;
   int _fadeSeconds = 0;
   bool _autoOffline = false;
+  bool _barFill = false;
   Future<void>? _loading;
 
   AudioQuality get quality => _quality;
   bool get dataSaver => _dataSaver;
   int get fadeSeconds => _fadeSeconds;
   bool get autoOffline => _autoOffline;
+  bool get barFill => _barFill;
 
   Future<void> load() => _loading ??= _read();
 
@@ -48,6 +51,7 @@ class PlaybackSettings extends ChangeNotifier {
       _dataSaver = store.getBool(_saverKey) ?? false;
       _fadeSeconds = store.getInt(_fadeKey) ?? 0;
       _autoOffline = store.getBool(_autoOfflineKey) ?? false;
+      _barFill = store.getBool(_barFillKey) ?? false;
       notifyListeners();
     } catch (_) {
       // Defaults apply until storage is available.
@@ -81,6 +85,11 @@ class PlaybackSettings extends ChangeNotifier {
   Future<void> setAutoOffline(bool value) {
     _autoOffline = value;
     return _save((store) => store.setBool(_autoOfflineKey, value));
+  }
+
+  Future<void> setBarFill(bool value) {
+    _barFill = value;
+    return _save((store) => store.setBool(_barFillKey, value));
   }
 
   /// Whether the current network is mobile (or otherwise metered); null when

@@ -315,12 +315,13 @@ jobs:
                   initialize()
                   val handler = ServiceList.YouTube.searchQHFactory.fromQuery(query, listOf("music_songs"), "")
                   val info = SearchInfo.getInfo(ServiceList.YouTube, handler)
-                  return info.relatedItems.filterIsInstance<StreamInfoItem>().take(10).map {
+                  return info.relatedItems.filterIsInstance<StreamInfoItem>().take(20).map {
                       mapOf(
                           "videoId" to (Regex("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})").find(it.url)?.groupValues?.get(1) ?: ""),
                           "title" to it.name,
                           "uploader" to (it.uploaderName ?: ""),
-                          "duration" to it.duration
+                          "duration" to it.duration,
+                          "thumbnail" to (it.thumbnails.maxByOrNull { image -> image.height }?.url ?: "")
                       )
                   }
               }

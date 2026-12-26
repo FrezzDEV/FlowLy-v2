@@ -98,7 +98,7 @@ class NewPipeStreamService {
           title: (row['title'] ?? '').toString(),
           uploader: (row['uploader'] ?? '').toString(),
           duration: row['duration'] is num ? (row['duration'] as num).toInt() : 0,
-          thumbnail: '',
+          thumbnail: (row['thumbnail'] ?? '').toString(),
         ),
     ];
   }

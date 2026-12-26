@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -9,14 +11,17 @@ import '../search/track_badges.dart';
 String trackLength(Duration duration) =>
     '${duration.inMinutes}:${(duration.inSeconds % 60).toString().padLeft(2, '0')}';
 
-/// The three best-known songs on an artist profile, with the full list behind
-/// "Смотреть все".
+/// The best-known songs on an artist profile, three to a page that is swiped
+/// sideways, with the full list behind "Смотреть все".
 class PopularTracks extends StatelessWidget {
   const PopularTracks({super.key, required this.tracks});
 
   static const preview = 3;
 
   final List<PlayerTrack> tracks;
+
+  static double _rowHeight(BuildContext context) =>
+      72 * (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
 
   @override
   Widget build(BuildContext context) => Column(
@@ -26,8 +31,8 @@ class PopularTracks extends StatelessWidget {
             children: [
               const Expanded(
                 child: Text(
-                  'Популярные треки',
-                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                  'Топ треков',
+                  style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
                 ),
               ),
               if (tracks.length > preview)
@@ -47,8 +52,23 @@ class PopularTracks extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          for (final track in tracks.take(preview))
-            PopularTrackRow(track: track, queue: tracks),
+          SizedBox(
+            height: _rowHeight(context) * min(preview, tracks.length),
+            child: PageView.builder(
+              key: const ValueKey('top-tracks-pages'),
+              itemCount: (tracks.length / preview).ceil(),
+              itemBuilder: (context, page) => Column(
+                children: [
+                  for (final track
+                      in tracks.skip(page * preview).take(preview))
+                    SizedBox(
+                      height: _rowHeight(context),
+                      child: PopularTrackRow(track: track, queue: tracks),
+                    ),
+                ],
+              ),
+            ),
+          ),
         ],
       );
 }

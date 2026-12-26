@@ -10,6 +10,8 @@ import 'features/library/library_screen.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/player/draggable_player.dart';
 import 'features/player/player_controller.dart';
+import 'features/player/track_backdrop.dart';
+import 'core/settings/playback_settings.dart';
 
 class FlowLyApp extends StatelessWidget {
   const FlowLyApp({super.key});
@@ -170,6 +172,12 @@ class _AppShellState extends State<AppShell> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    PlaybackSettings.instance.load();
+  }
+
+  @override
   void dispose() {
     _selectedTab.dispose();
     super.dispose();
@@ -252,17 +260,24 @@ class _AppShellState extends State<AppShell> {
               ),
             ),
           ),
-          bottomNavigationBar: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                NavigationBar(
+          bottomNavigationBar: AnimatedBuilder(
+            animation: Listenable.merge(
+              [PlayerController.instance, PlaybackSettings.instance],
+            ),
+            builder: (context, _) {
+              final track = PlayerController.instance.currentTrack;
+              final filled =
+                  PlaybackSettings.instance.barFill && track.title.isNotEmpty;
+              final bar = SafeArea(
+                top: false,
+                child: NavigationBar(
                   height: 54,
                   labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                   selectedIndex: _selected,
                   onDestinationSelected: _selectTab,
-                  backgroundColor: const Color(0xFF101114),
+                  backgroundColor:
+                      filled ? Colors.transparent : const Color(0xFF101114),
+                  elevation: 0,
                   indicatorColor: Colors.transparent,
                   destinations: [
                     NavigationDestination(
@@ -297,8 +312,21 @@ class _AppShellState extends State<AppShell> {
                     ),
                   ],
                 ),
-              ],
-            ),
+              );
+              if (!filled) return bar;
+              return ClipRect(
+                key: const ValueKey('nav-fill'),
+                child: ColoredBox(
+                  color: trackBackdropColor(track),
+                  child: Stack(
+                    children: [
+                      Positioned.fill(child: TrackBackdrop(track: track)),
+                      bar,
+                    ],
+                  ),
+                ),
+              );
+            },
           ),
         ),
         DraggableView(

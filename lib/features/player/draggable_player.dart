@@ -1,4 +1,3 @@
-import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
 import '../../core/data/metadata/track_metadata.dart';
@@ -7,6 +6,7 @@ import 'big_player_content.dart';
 import 'lyrics_overlay.dart';
 import 'vertical_track_label.dart';
 import 'player_controller.dart';
+import 'track_backdrop.dart';
 import '../library/playlist_sheets.dart';
 
 final GlobalKey<DraggableViewState> draggablePlayerKey =
@@ -249,10 +249,7 @@ class DraggableViewState extends State<DraggableView>
             lerpDouble(_navBarHeight + safeBottom, 0, t)!;
         final radius = lerpDouble(_miniRadius, 0, t)!;
 
-        final playerBackground = Color.alphaBlend(
-          track.color.withValues(alpha: .35),
-          const Color(0xFF191919),
-        );
+        final playerBackground = trackBackdropColor(track);
         final miniOpacity = 1 - _remap(t, 0, 0.3);
         final expandedOpacity = _remap(t, 0.5, 1);
 
@@ -283,33 +280,7 @@ class DraggableViewState extends State<DraggableView>
               ),
               child: Stack(
                 children: [
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: Opacity(
-                        opacity: .30,
-                        child: ImageFiltered(
-                          imageFilter: ui.ImageFilter.blur(sigmaX: 54, sigmaY: 54),
-                          child: SizedBox.expand(
-                            child: FittedBox(
-                              fit: BoxFit.cover,
-                              child: SizedBox(
-                                width: size.height,
-                                height: size.height,
-                                child: AlbumCover(track: track, size: size.height),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: ColoredBox(
-                        color: Colors.black.withValues(alpha: .34),
-                      ),
-                    ),
-                  ),
+                  Positioned.fill(child: TrackBackdrop(track: track)),
                   if (lyricsT > 0)
                     Positioned.fill(
                       child: IgnorePointer(

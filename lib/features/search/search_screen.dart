@@ -483,7 +483,17 @@ class SearchScreenState extends State<SearchScreen> {
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
         animation: _player.searchHistoryRevision,
-        builder: (context, _) => SafeArea(
+        // The artist profile runs to the edges of the screen, so it is not
+        // wrapped in the margins of the search page.
+        builder: (context, _) => _openedArtist != null
+            ? ArtistProfileScreen(
+                key: ValueKey(_openedArtist!['id']),
+                artist: _openedArtist!,
+                onOpenArtist: _openArtist,
+                onOpenAlbum: _openAlbum,
+                onBack: _closeArtistProfile,
+              )
+            : SafeArea(
           child: Padding(
             padding: const EdgeInsets.all(20),
             child: Column(
@@ -665,17 +675,7 @@ class SearchScreenState extends State<SearchScreen> {
                       ],
                     ),
                   ),
-                if (_openedArtist != null)
-                  Expanded(
-                    child: ArtistProfileScreen(
-                      key: ValueKey(_openedArtist!['id']),
-                      artist: _openedArtist!,
-                      onOpenArtist: _openArtist,
-                      onOpenAlbum: _openAlbum,
-                      onBack: _closeArtistProfile,
-                    ),
-                  )
-                else if (_openedArtist == null &&
+                if (_openedArtist == null &&
                     _openedAlbum == null &&
                     _controller.text.isEmpty)
                   Expanded(
