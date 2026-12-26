@@ -321,7 +321,7 @@ class DraggableViewState extends State<DraggableView>
                   ),
                   Positioned(
                     left: 56,
-                    right: 100,
+                    right: 144,
                     top: 0,
                     height: _miniHeight,
                     child: Opacity(
@@ -373,6 +373,22 @@ class DraggableViewState extends State<DraggableView>
                             ],
                           ),
                           ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 92,
+                    top: 0,
+                    height: _miniHeight,
+                    child: Opacity(
+                      opacity: miniOpacity,
+                      child: IgnorePointer(
+                        ignoring: t > 0.3,
+                        child: _ActionButton(
+                          key: const ValueKey('mini-previous'),
+                          icon: Icons.skip_previous_rounded,
+                          onTap: _player.previous,
                         ),
                       ),
                     ),
@@ -541,6 +557,7 @@ class DraggableViewState extends State<DraggableView>
 
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
+    super.key,
     required this.icon,
     required this.onTap,
     this.size = 44,
