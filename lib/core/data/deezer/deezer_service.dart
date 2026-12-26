@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
+import '../metadata/cover_url.dart';
 
 class DeezerTrackData {
   const DeezerTrackData({
@@ -210,8 +211,56 @@ class DeezerService {
   Future<List<Map<String, dynamic>>> fetchArtistAlbums(int artistId, {int limit = 50}) =>
       _fetchCatalogItems('/artist/$artistId/albums', {'limit': '$limit'});
 
+  Future<List<String>> fetchAlbumGenres(int albumId) async {
+    final decoded = jsonDecode(await _fetchDirectBody('/album/$albumId'));
+    final genres = decoded is Map ? decoded['genres'] : null;
+    final data = genres is Map ? genres['data'] : null;
+    return [
+      if (data is List)
+        for (final genre in data.whereType<Map>().take(2))
+          if ('${genre['name'] ?? ''}'.isNotEmpty) '${genre['name']}',
+    ];
+  }
+
+  Future<List<Map<String, dynamic>>> fetchPopularArtists({int limit = 60}) =>
+      _fetchCatalogItems('/chart/0/artists', {'limit': '$limit'});
+
+  Future<List<Map<String, dynamic>>> fetchNewReleases({int limit = 30}) =>
+      _fetchCatalogItems('/editorial/0/releases', {'limit': '$limit'});
+
   Future<List<Map<String, dynamic>>> fetchRelatedArtists(int artistId, {int limit = 12}) =>
       _fetchCatalogItems('/artist/$artistId/related', {'limit': '$limit'});
+
+  /// A public playlist, read straight from Deezer without signing in.
+  Future<({String title, List<DeezerTrackData> tracks})> fetchPlaylist(
+    int playlistId, {
+    int limit = 500,
+  }) async {
+    Future<Map<String, dynamic>> read(String path,
+        [Map<String, String> query = const {}]) async {
+      final decoded = jsonDecode(await _fetchDirectBody(path, query));
+      if (decoded is! Map<String, dynamic> || decoded['error'] != null) {
+        throw const DeezerApiException('Плейлист недоступен или закрыт');
+      }
+      return decoded;
+    }
+
+    final details = await read('/playlist/$playlistId');
+    final tracks = <DeezerTrackData>[];
+    while (tracks.length < limit) {
+      final body = await _fetchDirectBody('/playlist/$playlistId/tracks', {
+        'limit': '100',
+        'index': '${tracks.length}',
+      });
+      final page = _parseTrackList(body);
+      tracks.addAll(page);
+      if (page.isEmpty || jsonDecode(body)['next'] == null) break;
+    }
+    return (
+      title: (details['title'] ?? 'Deezer').toString(),
+      tracks: tracks.take(limit).toList(),
+    );
+  }
 
   Future<List<DeezerTrackData>> fetchArtistTracks(int artistId, {int limit = 25}) async {
     final body = await _fetchDirectBody('/artist/$artistId/top', {
@@ -312,7 +361,7 @@ class DeezerService {
         artist: artistName,
         album: albumName,
         durationSeconds: duration,
-        albumCoverUrl: albumCover,
+        albumCoverUrl: highResCover(albumCover),
         artistImageUrl: artistPicture,
         artistId: artistId,
         albumId: albumId,

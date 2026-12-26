@@ -1,6 +1,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/data/metadata/track_metadata.dart';
 import '../../core/ui/flowly_skeleton.dart';
 
 import 'player_controller.dart';
@@ -12,8 +13,13 @@ class AlbumCover extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final url = track.imageUrl;
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: TrackMetadataService.instance,
+        builder: (context, _) => _cover(),
+      );
+
+  Widget _cover() {
+    final url = TrackMetadataService.instance.coverFor(track);
     if (url == null || url.isEmpty) {
       return FlowLySkeletonBlock(
         width: size,

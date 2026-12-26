@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'core/data/metadata/track_metadata.dart';
 import 'core/theme/flowly_accent.dart';
 
 import 'features/home/home_screen.dart';
@@ -173,11 +174,13 @@ class _AppShellState extends State<AppShell> {
     super.dispose();
   }
 
-  void _openCurrentArtist() {
+  Future<void> _openCurrentArtist(ArtistCredit tapped) async {
     final track = PlayerController.instance.currentTrack;
+    final artist = await TrackMetadataService.instance.resolveArtist(tapped);
+    if (!mounted) return;
     _selectTab(1);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      _searchScreenKey.currentState?.openArtistFromPlayer(track);
+      _searchScreenKey.currentState?.openArtistFromPlayer(track, artist);
     });
   }
 
@@ -207,6 +210,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope<void>(
       // In non-home tabs, Android Back navigates within FlowLy instead of
       // immediately popping the root route and sending the app to background.
@@ -215,14 +219,28 @@ class _AppShellState extends State<AppShell> {
       child: Stack(
       children: [
         Scaffold(
-          body: Navigator(
-            key: _contentNavigatorKey,
-            onGenerateRoute: (_) => MaterialPageRoute<void>(
-              builder: (_) => ValueListenableBuilder<int>(
-                valueListenable: _selectedTab,
-                builder: (context, selected, child) => IndexedStack(
-                  index: selected,
-                  children: _pages,
+          // The mini player floats over the content just above the navigation
+          // bar, so the content has to end where it begins.
+          body: AnimatedBuilder(
+            animation: PlayerController.instance,
+            builder: (_, child) => Padding(
+              padding: EdgeInsets.only(
+                bottom: keyboardOpen ||
+                        PlayerController.instance.currentTrack.title.isEmpty
+                    ? 0
+                    : miniPlayerHeight,
+              ),
+              child: child,
+            ),
+            child: Navigator(
+              key: _contentNavigatorKey,
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => ValueListenableBuilder<int>(
+                  valueListenable: _selectedTab,
+                  builder: (context, selected, child) => IndexedStack(
+                    index: selected,
+                    children: _pages,
+                  ),
                 ),
               ),
             ),

@@ -1,7 +1,9 @@
+import '../../core/ui/library_gradients.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../rooms/room_screen.dart';
 import '../../core/theme/flowly_accent.dart';
 import '../../core/ui/flowly_skeleton.dart';
 import '../../navigation/circle_reveal_route.dart';
@@ -104,6 +106,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const Color(0xFF7D376F),
                   favorites.name,
                   '${favorites.tracks.length} треков',
+                  gradient: favoritesGradient,
                   useSkeletonWhenNoImage: false,
                   onTapAt: (position) => _openPlaylist(
                     context,
@@ -116,6 +119,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const Color(0xFF32664E),
                   downloads.name,
                   '${downloads.tracks.length} треков',
+                  gradient: downloadsGradient,
                   useSkeletonWhenNoImage: false,
                   onTapAt: (position) => _openPlaylist(
                     context,
@@ -124,12 +128,46 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 ),
                 _LibraryRow(
-                  Icons.add_rounded,
+                  Icons.offline_bolt_rounded,
+                  const Color(0xFF2F5566),
+                  'Офлайн-рекомендации',
+                  '${controller.playlistById(PlayerController.offlinePlaylistId)?.tracks.length ?? 0} треков',
+                  useSkeletonWhenNoImage: false,
+                  onTapAt: (position) => _openPlaylist(
+                    context,
+                    PlayerController.offlinePlaylistId,
+                    position,
+                  ),
+                ),
+                _LibraryRow(
+                  Icons.download_for_offline_rounded,
                   const Color(0xFF34383F),
-                  'Добавить плейлист',
-                  'Создать свою подборку',
-                  onTap: () async {
-                    await showCreatePlaylistDialog(context);
+                  'Скачать рекомендации',
+                  controller.offlineStatus ?? 'Запас музыки для офлайна',
+                  useSkeletonWhenNoImage: false,
+                  onTap: () => controller.isSavingOffline
+                      ? controller.cancelOfflineDownload()
+                      : controller.downloadRecommendations(),
+                ),
+                _LibraryRow(
+                  Icons.playlist_add_check_rounded,
+                  const Color(0xFF34383F),
+                  'Перенести плейлист',
+                  'Из YouTube Music, Deezer и других',
+                  useSkeletonWhenNoImage: false,
+                  onTap: () => showImportPlaylistDialog(context),
+                ),
+                _LibraryRow(
+                  Icons.groups_rounded,
+                  const Color(0xFF34383F),
+                  'Слушать вместе',
+                  'Комната для друзей и общая очередь',
+                  onTap: () {
+                    draggablePlayerKey.currentState?.close();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) => const RoomScreen()),
+                    );
                   },
                 ),
                 const SizedBox(height: 20),
@@ -172,6 +210,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     onTapAt: (position) =>
                         _openPlaylist(context, playlist.id, position),
                   ),
+                _LibraryRow(
+                  Icons.add_rounded,
+                  const Color(0xFF34383F),
+                  'Добавить плейлист',
+                  'Создать свою подборку',
+                  onTap: () async {
+                    await showCreatePlaylistDialog(context);
+                  },
+                ),
               ] else if (_category == 1) ...[
                 const Text(
                   'Исполнители',
@@ -337,6 +384,7 @@ class _LibraryRow extends StatelessWidget {
     this.networkImageUrl,
     this.useSkeletonWhenNoImage = false,
     this.isBookmarked = false,
+    this.gradient,
   }) : assert(onTap != null || onTapAt != null);
 
   final IconData icon;
@@ -349,6 +397,7 @@ class _LibraryRow extends StatelessWidget {
   final String? networkImageUrl;
   final bool useSkeletonWhenNoImage;
   final bool isBookmarked;
+  final Gradient? gradient;
 
   @override
   Widget build(BuildContext context) {
@@ -373,6 +422,7 @@ class _LibraryRow extends StatelessWidget {
           height: 52,
           decoration: BoxDecoration(
             color: color,
+            gradient: gradient,
             borderRadius: BorderRadius.circular(14),
           ),
           child: networkImageUrl != null && networkImageUrl!.isNotEmpty

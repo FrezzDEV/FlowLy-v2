@@ -1,12 +1,17 @@
 import 'dart:async';
 
+import '../profile/profile_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 
 import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/deezer/deezer_service.dart';
+import '../../core/data/metadata/track_metadata.dart';
 import '../auth/auth_screen.dart';
 import '../player/player_controller.dart';
+import 'artist_grid.dart';
+import 'backup_section.dart';
+import 'excluded_tag_chips.dart';
+import 'playback_section.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -54,6 +59,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _preferredArtists
       ..clear()
       ..addAll(_player.favoriteArtists);
+    _excludedTags
+      ..clear()
+      ..addAll(_player.excludedTags);
     if (!_api.isConfigured) {
       if (mounted) setState(() {
         _loading = false;
@@ -81,6 +89,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         _loadError = null;
       });
       unawaited(_player.setFavoriteArtists(artists));
+      unawaited(_player.setExcludedTags(_excludedTags));
     } catch (_) {
       if (mounted) setState(() {
         _loading = false;
@@ -92,10 +101,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  void _applyRestored() {
+    if (!mounted) return;
+    setState(() {
+      _preferredArtists
+        ..clear()
+        ..addAll(_player.favoriteArtists);
+      _excludedTags
+        ..clear()
+        ..addAll(_player.excludedTags);
+    });
+    unawaited(_savePreferences());
+  }
+
   Future<void> _savePreferences() async {
     if (_saving) return;
     setState(() => _saving = true);
     await _player.setFavoriteArtists(_preferredArtists);
+    await _player.setExcludedTags(_excludedTags);
     if (!_api.isConfigured) {
       if (mounted) setState(() => _saving = false);
       return;
@@ -182,31 +205,45 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 12),
             const Text('Не рекомендовать', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            const Text('Выключи категории, которые не хочешь видеть в рекомендациях.', style: TextStyle(color: Color(0xFF92949B), fontSize: 13)),
+            const Text('Отмеченное не попадёт в рекомендации.', style: TextStyle(color: Color(0xFF92949B), fontSize: 13)),
+            const SizedBox(height: 10),
             if (_loading)
               const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
-            else if (_loadError != null)
-              Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(_loadError!, style: const TextStyle(color: Colors.orangeAccent)))
-            else
-              ..._tagLabels.entries.map((entry) => SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(entry.value, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
-                    subtitle: entry.key == 'ai' ? const Text('Также можно пожаловаться на ИИ-трек', style: TextStyle(color: Colors.white38, fontSize: 12)) : null,
-                    value: _excludedTags.contains(entry.key),
-                    activeColor: Colors.white,
-                    activeTrackColor: Colors.white30,
-                    onChanged: (value) => _toggleTag(entry.key, value),
-                  )),
+            else ...[
+              if (_loadError != null)
+                Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_loadError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12))),
+              ExcludedTagChips(
+                labels: _tagLabels,
+                excluded: _excludedTags,
+                onChanged: _toggleTag,
+              ),
+            ],
             if (_saving) const LinearProgressIndicator(minHeight: 2, color: Colors.white54),
             const SizedBox(height: 24),
             const _SettingsSectionTitle('Приложение'),
             const SizedBox(height: 8),
+            _SettingsRow(
+              icon: Icons.insights_rounded,
+              title: 'Музыкальный профиль',
+              subtitle: 'Жанры, исполнители и время прослушивания',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
+              ),
+            ),
             const _SettingsRow(icon: Icons.palette_outlined, title: 'Внешний вид', subtitle: 'Настройки оформления FlowLy'),
             const _SettingsRow(icon: Icons.language_rounded, title: 'Язык', subtitle: 'Русский'),
             const SizedBox(height: 24),
             const _SettingsSectionTitle('Воспроизведение'),
             const SizedBox(height: 8),
-            const _SettingsRow(icon: Icons.high_quality_outlined, title: 'Качество звука', subtitle: 'Настройка станет доступна после подключения аудиосервиса'),
+            const PlaybackSection(),
+            const SizedBox(height: 24),
+            const _SettingsSectionTitle('Офлайн'),
+            const SizedBox(height: 8),
+            const OfflineSection(),
+            const SizedBox(height: 24),
+            const _SettingsSectionTitle('Резервная копия'),
+            const SizedBox(height: 8),
+            BackupSection(onRestored: _applyRestored),
             const SizedBox(height: 24),
             const _SettingsSectionTitle('Уведомления'),
             const SizedBox(height: 8),
@@ -240,8 +277,49 @@ class _ArtistPickerState extends State<_ArtistPicker> {
   late final List<String> _selected = List<String>.from(widget.initial);
   Timer? _debounce;
   List<Map<String, dynamic>> _results = [];
+  late List<Map<String, dynamic>> _suggestions = [
+    for (final name in widget.initial) <String, dynamic>{'name': name},
+  ];
   bool _loading = false;
   int _request = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSuggestions();
+  }
+
+  Future<void> _loadSuggestions() async {
+    final chosen = await Future.wait(widget.initial.map(
+      (name) => TrackMetadataService.instance.resolveArtist(ArtistCredit(name)),
+    ));
+    var popular = const <Map<String, dynamic>>[];
+    try {
+      popular = await DeezerService.instance.fetchPopularArtists();
+    } catch (_) {
+      // The listening history still gives suggestions.
+    }
+    if (!mounted) return;
+    setState(() {
+      _suggestions = suggestedArtists(
+        chosen: [
+          for (var i = 0; i < chosen.length; i++)
+            <String, dynamic>{
+              'name': widget.initial[i],
+              'picture_medium': chosen[i].picture,
+            },
+        ],
+        history: PlayerController.instance.recentlyPlayed,
+        popular: popular,
+      );
+    });
+  }
+
+  void _toggle(String name) => setState(() {
+        if (!_selected.remove(name) && name.isNotEmpty && _selected.length < 50) {
+          _selected.add(name);
+        }
+      });
 
   @override
   void dispose() {
@@ -296,55 +374,16 @@ class _ArtistPickerState extends State<_ArtistPicker> {
                 ]),
                 TextField(controller: _controller, onChanged: _search, decoration: const InputDecoration(hintText: 'Найти исполнителя', prefixIcon: Icon(Icons.search))),
                 const SizedBox(height: 12),
-                if (_selected.isNotEmpty) Wrap(spacing: 8, runSpacing: 8, children: _selected.map((name) => InputChip(
-                  label: Text(name), onDeleted: () => setState(() => _selected.remove(name)),
-                  backgroundColor: const Color(0xFF292C32), labelStyle: const TextStyle(color: Colors.white),
-                )).toList()),
                 if (_loading) const LinearProgressIndicator(),
-                Expanded(child: ListView.builder(
-                  itemCount: _results.length,
-                  itemBuilder: (context, index) {
-                    final item = _results[index];
-                    final name = (item['name'] ?? '').toString();
-                    final chosen = _selected.contains(name);
-                    final picture = (item['picture_medium'] ??
-                            item['picture_big'] ??
-                            item['picture'] ??
-                            '').toString();
-                    return ListTile(
-                      title: Text(name),
-                      leading: ClipOval(
-                        child: picture.isEmpty
-                            ? const SizedBox(
-                                width: 42,
-                                height: 42,
-                                child: ColoredBox(
-                                  color: Color(0xFF292C32),
-                                  child: Icon(Icons.person, color: Colors.white70),
-                                ),
-                              )
-                            : CachedNetworkImage(
-                                imageUrl: picture,
-                                width: 42,
-                                height: 42,
-                                fit: BoxFit.cover,
-                                errorWidget: (_, __, ___) => const SizedBox(
-                                  width: 42,
-                                  height: 42,
-                                  child: ColoredBox(
-                                    color: Color(0xFF292C32),
-                                    child: Icon(Icons.person, color: Colors.white70),
-                                  ),
-                                ),
-                              ),
-                      ),
-                      trailing: Icon(chosen ? Icons.check_circle : Icons.add_circle_outline, color: Colors.white),
-                      onTap: () => setState(() {
-                        if (chosen) { _selected.remove(name); } else if (name.isNotEmpty && _selected.length < 50) { _selected.add(name); }
-                      }),
-                    );
-                  },
-                )),
+                Expanded(
+                  child: ArtistGrid(
+                    artists: _controller.text.trim().isEmpty
+                        ? _suggestions
+                        : _results,
+                    selected: _selected,
+                    onTap: _toggle,
+                  ),
+                ),
               ],
             ),
           ),

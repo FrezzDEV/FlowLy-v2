@@ -38,6 +38,7 @@ jobs:
           content = manifest.read_text()
           permissions = """
               <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
               <uses-permission android:name="android.permission.WAKE_LOCK" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -226,6 +227,10 @@ jobs:
 
           import org.schabi.newpipe.extractor.MediaFormat
           import org.schabi.newpipe.extractor.NewPipe
+          import org.schabi.newpipe.extractor.Page
+          import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+          import org.schabi.newpipe.extractor.search.SearchInfo
+          import org.schabi.newpipe.extractor.stream.StreamInfoItem
           import org.schabi.newpipe.extractor.ServiceList
           import org.schabi.newpipe.extractor.downloader.Downloader
           import org.schabi.newpipe.extractor.downloader.Request
@@ -279,16 +284,60 @@ jobs:
                   }
               }
 
-              fun resolveAudioStream(videoId: String): Map<String, Any> {
+              fun fetchPlaylist(playlistId: String, limit: Int): Map<String, Any> {
+                  require(Regex("^[A-Za-z0-9_-]{10,80}$").matches(playlistId)) { "Invalid playlist ID" }
+                  initialize()
+                  val url = "https://www.youtube.com/playlist?list=$playlistId"
+                  val info = PlaylistInfo.getInfo(ServiceList.YouTube, url)
+                  val items = info.relatedItems.toMutableList()
+                  var page = info.nextPage
+                  while (items.size < limit && Page.isValid(page)) {
+                      val more = PlaylistInfo.getMoreItems(ServiceList.YouTube, url, page)
+                      items.addAll(more.items)
+                      page = more.nextPage
+                  }
+                  return mapOf(
+                      "title" to info.name,
+                      "tracks" to items.take(limit).map {
+                          mapOf(
+                              "videoId" to (Regex("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})").find(it.url)?.groupValues?.get(1) ?: ""),
+                              "title" to it.name,
+                              "uploader" to (it.uploaderName ?: ""),
+                              "duration" to it.duration,
+                              "thumbnail" to (it.thumbnails.maxByOrNull { image -> image.height }?.url ?: "")
+                          )
+                      }
+                  )
+              }
+
+              fun searchMusic(query: String): List<Map<String, Any>> {
+                  require(query.length in 1..300) { "Invalid query" }
+                  initialize()
+                  val handler = ServiceList.YouTube.searchQHFactory.fromQuery(query, listOf("music_songs"), "")
+                  val info = SearchInfo.getInfo(ServiceList.YouTube, handler)
+                  return info.relatedItems.filterIsInstance<StreamInfoItem>().take(10).map {
+                      mapOf(
+                          "videoId" to (Regex("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})").find(it.url)?.groupValues?.get(1) ?: ""),
+                          "title" to it.name,
+                          "uploader" to (it.uploaderName ?: ""),
+                          "duration" to it.duration
+                      )
+                  }
+              }
+
+              fun resolveAudioStream(videoId: String, quality: String): Map<String, Any> {
                   require(Regex("^[A-Za-z0-9_-]{11}$").matches(videoId)) { "Invalid YouTube video ID" }
                   initialize()
                   val info = StreamInfo.getInfo(ServiceList.YouTube, "https://www.youtube.com/watch?v=$videoId")
-                  val stream = info.audioStreams
+                  val usable = info.audioStreams
                       .filter { it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.content.startsWith("https://") && it.format != null }
-                      .sortedWith(compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
+                  val preferred = usable.sortedWith(compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
                           if (it.format == MediaFormat.M4A) 0 else 1
                       }.thenByDescending { it.averageBitrate })
-                      .firstOrNull()
+                  val cap = when (quality) { "low" -> 70; "medium" -> 128; else -> null }
+                  val stream = (if (cap == null) preferred.firstOrNull()
+                      else usable.filter { it.averageBitrate in 1..cap }.maxByOrNull { it.averageBitrate }
+                          ?: usable.minByOrNull { it.averageBitrate })
                       ?: throw IllegalStateException("No direct audio stream was extracted")
                   return mapOf("url" to stream.content, "format" to (stream.format?.suffix ?: "unknown"), "bitrate" to stream.averageBitrate)
               }
@@ -314,18 +363,49 @@ jobs:
                   super.configureFlutterEngine(flutterEngine)
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.frezzdev.flowly/newpipe")
                       .setMethodCallHandler { call, result ->
+                          if (call.method == "fetchPlaylist") {
+                              val playlistId = call.argument<String>("playlistId") ?: ""
+                              val limit = call.argument<Int>("limit") ?: 500
+                              FlowLyExtractorExecutor.executor.execute {
+                                  try {
+                                      val playlist = FlowLyNewPipe.fetchPlaylist(playlistId, limit)
+                                      Handler(Looper.getMainLooper()).post { result.success(playlist) }
+                                  } catch (error: Throwable) {
+                                      Handler(Looper.getMainLooper()).post { result.error("NEWPIPE_PLAYLIST_FAILED", error.message ?: error.javaClass.name, null) }
+                                  }
+                              }
+                              return@setMethodCallHandler
+                          }
+                          if (call.method == "searchMusic") {
+                              val query = call.argument<String>("query") ?: ""
+                              FlowLyExtractorExecutor.executor.execute {
+                                  try {
+                                      val rows = FlowLyNewPipe.searchMusic(query)
+                                      Handler(Looper.getMainLooper()).post { result.success(rows) }
+                                  } catch (error: Throwable) {
+                                      Handler(Looper.getMainLooper()).post { result.error("NEWPIPE_SEARCH_FAILED", error.message ?: error.javaClass.name, null) }
+                                  }
+                              }
+                              return@setMethodCallHandler
+                          }
+                          if (call.method == "isMetered") {
+                              val connectivity = getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                              result.success(connectivity.isActiveNetworkMetered)
+                              return@setMethodCallHandler
+                          }
                           if (call.method != "resolveAudioStream") {
                               result.notImplemented()
                               return@setMethodCallHandler
                           }
                           val videoId = call.argument<String>("videoId")
+                          val quality = call.argument<String>("quality") ?: "high"
                           if (videoId.isNullOrBlank()) {
                               result.error("INVALID_VIDEO_ID", "videoId is required", null)
                               return@setMethodCallHandler
                           }
                           FlowLyExtractorExecutor.executor.execute {
                               try {
-                                  val stream = FlowLyNewPipe.resolveAudioStream(videoId)
+                                  val stream = FlowLyNewPipe.resolveAudioStream(videoId, quality)
                                   Handler(Looper.getMainLooper()).post { result.success(stream) }
                               } catch (error: Throwable) {
                                   Handler(Looper.getMainLooper()).post { result.error("NEWPIPE_EXTRACTION_FAILED", error.message ?: error.javaClass.name, null) }
@@ -416,6 +496,7 @@ jobs:
           FLOWLY_FIREBASE_APP_ID: ${{ secrets.FLOWLY_FIREBASE_APP_ID }}
           FLOWLY_FIREBASE_MESSAGING_SENDER_ID: ${{ secrets.FLOWLY_FIREBASE_MESSAGING_SENDER_ID }}
           FLOWLY_FIREBASE_PROJECT_ID: ${{ secrets.FLOWLY_FIREBASE_PROJECT_ID }}
+          AUDIUS_API_KEY: ${{ secrets.AUDIUS_API_KEY }}
         run: |
           # Maven Central can temporarily rate-limit GitHub-hosted runners (HTTP 429).
           # Retry the complete Gradle build with backoff; Gradle's cache is persisted above.
@@ -425,7 +506,8 @@ jobs:
               --dart-define=FLOWLY_FIREBASE_API_KEY="$FLOWLY_FIREBASE_API_KEY" \
               --dart-define=FLOWLY_FIREBASE_APP_ID="$FLOWLY_FIREBASE_APP_ID" \
               --dart-define=FLOWLY_FIREBASE_MESSAGING_SENDER_ID="$FLOWLY_FIREBASE_MESSAGING_SENDER_ID" \
-              --dart-define=FLOWLY_FIREBASE_PROJECT_ID="$FLOWLY_FIREBASE_PROJECT_ID"; then
+              --dart-define=FLOWLY_FIREBASE_PROJECT_ID="$FLOWLY_FIREBASE_PROJECT_ID" \
+              --dart-define=AUDIUS_API_KEY="$AUDIUS_API_KEY"; then
               mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/FlowLy.apk
               exit 0
             fi

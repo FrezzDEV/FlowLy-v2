@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../navigation/reveal_stagger.dart';
 import '../player/draggable_player.dart';
 import '../player/player_controller.dart';
+import 'playlist_sheets.dart';
 
 class CatalogCollectionScreen extends StatelessWidget {
   const CatalogCollectionScreen({
@@ -151,7 +152,7 @@ class CatalogCollectionScreen extends StatelessWidget {
                     height: 58,
                     child: ElevatedButton.icon(
                       onPressed: tracks.isEmpty ? null : () {
-                        controller.playTrack(tracks.first);
+                        controller.playTrack(tracks.first, queue: tracks);
                         draggablePlayerKey.currentState?.open();
                       },
                       icon: const Icon(Icons.play_arrow_rounded, size: 29),
@@ -166,7 +167,7 @@ class CatalogCollectionScreen extends StatelessWidget {
                 _AlbumActionButton(icon: Icons.shuffle_rounded, tooltip: 'Перемешать',
                   onPressed: tracks.isEmpty ? null : () {
                     final index = DateTime.now().microsecondsSinceEpoch % tracks.length;
-                    controller.playTrack(tracks[index]);
+                    controller.playTrack(tracks[index], queue: tracks);
                     draggablePlayerKey.currentState?.open();
                   }),
                 const SizedBox(width: 10),
@@ -203,8 +204,10 @@ class CatalogCollectionScreen extends StatelessWidget {
                       Expanded(
                         child: InkWell(
                           borderRadius: BorderRadius.circular(8),
+                          onLongPress: () =>
+                              showSaveTrackToPlaylistSheet(context, track),
                           onTap: () {
-                            controller.playTrack(track);
+                            controller.playTrack(track, queue: tracks);
                             draggablePlayerKey.currentState?.open();
                           },
                           child: Padding(
@@ -236,7 +239,7 @@ class CatalogCollectionScreen extends StatelessWidget {
                             if (isCurrent) {
                               controller.togglePlay();
                             } else {
-                              controller.playTrack(track);
+                              controller.playTrack(track, queue: tracks);
                               draggablePlayerKey.currentState?.open();
                             }
                           },

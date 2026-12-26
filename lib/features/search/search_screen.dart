@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
+import '../../core/data/metadata/track_metadata.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../../core/data/lyrics/lrclib_service.dart';
+import '../library/playlist_sheets.dart';
 import '../player/player_controller.dart';
+import 'track_badges.dart';
 import 'artist_profile_screen.dart';
 
 enum _SearchMode { tracks, artists, albums, lyrics }
@@ -159,15 +162,15 @@ class SearchScreenState extends State<SearchScreen> {
     });
   }
 
-  void openArtistFromPlayer(PlayerTrack track) {
-    final artist = <String, dynamic>{
-      'name': track.artist,
-      'id': track.deezerArtistId,
-      'picture': track.artistImageUrl ?? track.imageUrl,
-      'picture_medium': track.artistImageUrl ?? track.imageUrl,
-      'picture_big': track.artistImageUrl ?? track.imageUrl,
-    };
-    _openArtist(artist);
+  void openArtistFromPlayer(PlayerTrack track, ArtistCredit credit) {
+    final picture = credit.picture ?? track.artistImageUrl ?? track.imageUrl;
+    _openArtist(<String, dynamic>{
+      'name': credit.name,
+      'id': credit.id,
+      'picture': picture,
+      'picture_medium': picture,
+      'picture_big': picture,
+    });
   }
 
   void _openArtist(Map<String, dynamic> artist) {
@@ -421,16 +424,16 @@ class SearchScreenState extends State<SearchScreen> {
               ),
       ),
       title: Text(track.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      subtitle: BadgedSubtitle(
+        track: track,
+        text: [track.artist, if (track.album.isNotEmpty) track.album].join(' · '),
         style: const TextStyle(color: Colors.white54),
       ),
       onTap: () async {
         if (searched) unawaited(_player.recordSelectedSearchTrack(track));
         await _player.playTrack(track);
       },
+      onLongPress: () => showSaveTrackToPlaylistSheet(context, track),
       trailing: const Icon(Icons.play_arrow_rounded),
     );
     if (!searched && !removeFromHistory) return tile;

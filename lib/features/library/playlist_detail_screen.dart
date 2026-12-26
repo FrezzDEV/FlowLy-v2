@@ -1,3 +1,5 @@
+import '../../core/ui/download_ring.dart';
+import '../../core/ui/library_gradients.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -67,7 +69,8 @@ class PlaylistDetailScreen extends StatelessWidget {
         final isFavorites =
             playlist.id == PlayerController.favoritesPlaylistId;
         final isDownloads =
-            playlist.id == PlayerController.downloadsPlaylistId;
+            playlist.id == PlayerController.downloadsPlaylistId ||
+                playlist.id == PlayerController.offlinePlaylistId;
         final downloadsPlaylist = controller.playlistById(
           PlayerController.downloadsPlaylistId,
         )!;
@@ -82,9 +85,9 @@ class PlaylistDetailScreen extends StatelessWidget {
               ),
             );
         final bannerColor = isFavorites
-            ? const Color(0xFF793A6D)
+            ? const Color(0xFF8E54E9)
             : isDownloads
-                ? const Color(0xFF32664E)
+                ? const Color(0xFF1E88E5)
                 : playlist.tracks.isNotEmpty
                     ? playlist.tracks.first.color
                     : const Color(0xFF275F7D);
@@ -107,33 +110,6 @@ class PlaylistDetailScreen extends StatelessWidget {
             centerTitle: true,
             backgroundColor: const Color(0xFF08090B),
             surfaceTintColor: Colors.transparent,
-            actions: [
-              if (!playlist.isSystem) ...[
-                IconButton(
-                  tooltip: 'Поделиться плейлистом',
-                  onPressed: () => _sharePlaylist(context, playlist),
-                  icon: const Icon(Icons.share_rounded),
-                ),
-                IconButton(
-                  tooltip: playlist.isBookmarked
-                      ? 'Убрать из закладок'
-                      : 'Сохранить в закладки',
-                  onPressed: () => controller.togglePlaylistBookmark(playlistId),
-                  icon: Icon(
-                    playlist.isBookmarked
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Изменить плейлист',
-                  onPressed: () async {
-                    await showEditPlaylistDialog(context, playlistId);
-                  },
-                  icon: const Icon(Icons.edit_rounded),
-                ),
-              ],
-            ],
           ),
           body: SafeArea(
             top: false,
@@ -151,18 +127,22 @@ class PlaylistDetailScreen extends StatelessWidget {
                           clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(22),
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                bannerColor,
-                                Color.lerp(
-                                  bannerColor,
-                                  const Color(0xFF101116),
-                                  .78,
-                                )!,
-                              ],
-                            ),
+                            gradient: isFavorites
+                                ? favoritesGradient
+                                : isDownloads
+                                    ? downloadsGradient
+                                    : LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          bannerColor,
+                                          Color.lerp(
+                                            bannerColor,
+                                            const Color(0xFF101116),
+                                            .78,
+                                          )!,
+                                        ],
+                                      ),
                           ),
                           child: Stack(
                             children: [
@@ -306,15 +286,62 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            if (!isDownloads)
+                            if (!playlist.isSystem) ...[
                               IconButton(
+                                tooltip: 'Поделиться плейлистом',
+                                onPressed: () => _sharePlaylist(context, playlist),
+                                icon: const Icon(Icons.share_rounded, size: 22),
+                              ),
+                              IconButton(
+                                tooltip: playlist.isBookmarked
+                                    ? 'Убрать из закладок'
+                                    : 'Сохранить в закладки',
+                                onPressed: () =>
+                                    controller.togglePlaylistBookmark(playlistId),
+                                icon: Icon(
+                                  playlist.isBookmarked
+                                      ? Icons.bookmark_rounded
+                                      : Icons.bookmark_border_rounded,
+                                  size: 22,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Изменить плейлист',
+                                onPressed: () async {
+                                  await showEditPlaylistDialog(context, playlistId);
+                                },
+                                icon: const Icon(Icons.edit_rounded, size: 22),
+                              ),
+                            ],
+                            if (!isDownloads)
+                              ValueListenableBuilder<int>(
+                                valueListenable: controller.downloadRevision,
+                                builder: (context, _, __) {
+                                  final progress =
+                                      controller.batchProgressOf(playlistId);
+                                  if (progress != null) {
+                                    return SizedBox(
+                                      width: 48,
+                                      height: 48,
+                                      child: Center(
+                                        child: DownloadRing(
+                                          progress: progress,
+                                          color: FlowLyAccent.color,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                  return IconButton(
                                 tooltip: allTracksDownloaded
                                     ? 'Все треки уже загружены'
                                     : 'Скачать плейлист',
                                 onPressed: playlist.tracks.isEmpty || allTracksDownloaded
                                     ? null
                                     : () async {
-                                        final failures = await controller.downloadTracks(playlist.tracks);
+                                        final failures = await controller.downloadTracks(
+                                          playlist.tracks,
+                                          batchId: playlistId,
+                                        );
                                         if (!context.mounted || failures.isEmpty) return;
                                         ScaffoldMessenger.of(context).showSnackBar(
                                           SnackBar(content: Text('Не удалось скачать: ${failures.length} трек(ов).')),
@@ -323,6 +350,8 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 icon: const Icon(Icons.download_rounded, size: 23),
                                 color: FlowLyAccent.color,
                                 disabledColor: Colors.white30,
+                              );
+                                },
                               ),
                           ],
                         ),
@@ -492,14 +521,16 @@ class PlaylistDetailScreen extends StatelessWidget {
                                     if (isCurrent) {
                                       controller.togglePlay();
                                     } else {
-                                      controller.playTrack(track);
+                                      controller.playTrack(track, queue: playlist.tracks);
                                     }
                                   },
                                 ),
                               ],
                             ),
+                            onLongPress: () =>
+                                showSaveTrackToPlaylistSheet(context, track),
                             onTap: () {
-                              controller.playTrack(track);
+                              controller.playTrack(track, queue: playlist.tracks);
                               draggablePlayerKey.currentState?.open();
                             },
                           ),
@@ -534,6 +565,11 @@ Widget _playlistArtworkFallback({
     height: 72,
     decoration: BoxDecoration(
       color: color.withValues(alpha: .85),
+      gradient: isFavorites
+          ? favoritesGradient
+          : isDownloads
+              ? downloadsGradient
+              : null,
       borderRadius: BorderRadius.circular(16),
     ),
     child: Icon(

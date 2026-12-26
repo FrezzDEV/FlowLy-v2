@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
-import '../../navigation/reveal_stagger.dart';
-import '../player/draggable_player.dart';
+import '../artist/popular_tracks.dart';
 import '../player/player_controller.dart';
 import 'catalog_collection_screen.dart';
 
@@ -160,23 +159,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
               Text('$fans слушателей · ${_albums.length} альбомов',
                 textAlign: TextAlign.center, style: const TextStyle(color: Colors.white54)),
               const SizedBox(height: 28),
-              const Text('Популярные треки', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              for (var i = 0; i < _topTracks.length; i++)
-                RevealStagger(
-                  index: i,
-                  child: ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: Text('${i + 1}', style: const TextStyle(color: Colors.white54)),
-                    title: Text(_topTracks[i].title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: Text(_topTracks[i].album, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white54)),
-                    trailing: IconButton(icon: const Icon(Icons.play_arrow_rounded), onPressed: () => _player.playTrack(_topTracks[i])),
-                    onTap: () {
-                      _player.playTrack(_topTracks[i]);
-                      draggablePlayerKey.currentState?.open();
-                    },
-                  ),
-                ),
+              PopularTracks(tracks: _topTracks),
               const SizedBox(height: 24),
               const Text('Альбомы', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
               const SizedBox(height: 10),

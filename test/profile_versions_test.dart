@@ -1,0 +1,55 @@
+import 'package:flowly/features/player/player_controller.dart';
+import 'package:flowly/features/player/track_versions.dart';
+import 'package:flowly/features/profile/listening_stats.dart';
+import 'package:flowly/features/profile/profile_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+PlayerTrack _track(String title, {int seconds = 200}) => PlayerTrack(
+      title: title,
+      artist: 'Singer',
+      color: const Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(seconds: seconds),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  test('versions of one song are grouped', () {
+    expect(versionOf('Song (Live at Wembley)'), TrackVersion.live);
+    expect(versionOf('Song - Remastered 2011'), TrackVersion.remastered);
+    expect(versionOf('Live and Let Die'), TrackVersion.original);
+    final groups = groupVersions(_track('Song'), [
+      _track('Song (Acoustic)'),
+      _track('Song (DJ Remix)', seconds: 240),
+      _track('Another Song'),
+    ]);
+    expect(groups.keys.toSet(), {
+      TrackVersion.original,
+      TrackVersion.acoustic,
+      TrackVersion.remix,
+    });
+  });
+
+  test('listening is summed by month, artist and genre', () {
+    final first = MonthStats()
+      ..add(
+        listened: 60,
+        artist: 'A',
+        track: 'A - x',
+        trackGenres: ['Pop'],
+        hour: 20,
+      );
+    final total = MonthStats()
+      ..merge(first)
+      ..merge(MonthStats.fromJson(first.toJson()));
+    expect(total.seconds, 120);
+    expect(topOf(total.artists).single.value, 120);
+    expect(topOf(total.dayParts).single.key, 'Вечером');
+    expect(listenedText(3660), '1 ч 1 мин');
+    expect(monthTitle('2026-12'), 'Декабрь 2026');
+  });
+}

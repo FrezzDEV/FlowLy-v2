@@ -1,0 +1,145 @@
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+
+import '../../core/data/metadata/track_metadata.dart';
+import '../library/playlist_sheets.dart';
+import '../player/player_controller.dart';
+import '../search/track_badges.dart';
+
+String trackLength(Duration duration) =>
+    '${duration.inMinutes}:${(duration.inSeconds % 60).toString().padLeft(2, '0')}';
+
+/// The three best-known songs on an artist profile, with the full list behind
+/// "Смотреть все".
+class PopularTracks extends StatelessWidget {
+  const PopularTracks({super.key, required this.tracks});
+
+  static const preview = 3;
+
+  final List<PlayerTrack> tracks;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Популярные треки',
+                  style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800),
+                ),
+              ),
+              if (tracks.length > preview)
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PopularTracksScreen(tracks: tracks),
+                    ),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    shape: const StadiumBorder(),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  child: const Text('Смотреть все'),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final track in tracks.take(preview))
+            PopularTrackRow(track: track, queue: tracks),
+        ],
+      );
+}
+
+class PopularTracksScreen extends StatelessWidget {
+  const PopularTracksScreen({super.key, required this.tracks});
+
+  final List<PlayerTrack> tracks;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xFF08090B),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF08090B),
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Топ треков'),
+        ),
+        body: ListView.builder(
+          // Room for the mini player at the bottom.
+          padding: const EdgeInsets.fromLTRB(20, 4, 8, 28),
+          itemCount: tracks.length,
+          itemBuilder: (context, index) => PopularTrackRow(
+            track: tracks[index],
+            queue: tracks,
+            showLength: true,
+          ),
+        ),
+      );
+}
+
+class PopularTrackRow extends StatelessWidget {
+  const PopularTrackRow({
+    super.key,
+    required this.track,
+    required this.queue,
+    this.showLength = false,
+  });
+
+  final PlayerTrack track;
+  final List<PlayerTrack> queue;
+  final bool showLength;
+
+  @override
+  Widget build(BuildContext context) {
+    const placeholder = ColoredBox(
+      color: Color(0xFF252830),
+      child: Icon(Icons.music_note_rounded, color: Colors.white54),
+    );
+    final url = track.imageUrl;
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: ClipRRect(
+        borderRadius: BorderRadius.circular(6),
+        child: SizedBox(
+          width: 52,
+          height: 52,
+          child: url == null || url.isEmpty
+              ? placeholder
+              : CachedNetworkImage(
+                  imageUrl: url,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 156,
+                  errorWidget: (_, __, ___) => placeholder,
+                ),
+        ),
+      ),
+      title: Text(
+        track.title,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+      ),
+      subtitle: ListenableBuilder(
+        listenable: TrackMetadataService.instance,
+        builder: (context, _) => BadgedSubtitle(
+          track: track,
+          text: [
+            TrackMetadataService.instance.artistLine(track),
+            if (showLength) trackLength(track.duration),
+          ].join(' • '),
+          style: const TextStyle(color: Colors.white60, fontSize: 13),
+        ),
+      ),
+      trailing: IconButton(
+        tooltip: 'Добавить в плейлист',
+        icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
+        onPressed: () => showSaveTrackToPlaylistSheet(context, track),
+      ),
+      onTap: () =>
+          PlayerController.instance.playTrack(track, queue: queue),
+      onLongPress: () => showSaveTrackToPlaylistSheet(context, track),
+    );
+  }
+}

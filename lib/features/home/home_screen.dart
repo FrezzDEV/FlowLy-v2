@@ -1,3 +1,5 @@
+import '../../core/ui/library_gradients.dart';
+import '../../core/ui/press_scale.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/flowly_accent.dart';
@@ -7,6 +9,7 @@ import '../../navigation/circle_reveal_route.dart';
 import '../player/player_controller.dart';
 import '../library/playlist_detail_screen.dart';
 import '../player/draggable_player.dart';
+import 'new_releases.dart';
 
 const _muted = Color(0xFFA5A6AC);
 
@@ -33,6 +36,9 @@ class HomeScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
             sliver: SliverToBoxAdapter(child: _quickGrid()),
           ),
+          // Not const: a rebuild lets it notice new favorite artists.
+          // ignore: prefer_const_constructors
+          SliverToBoxAdapter(child: NewReleasesSection()),
           SliverPadding(
             padding: const EdgeInsets.only(bottom: 28),
             sliver: SliverToBoxAdapter(child: _popularSection()),
@@ -117,11 +123,13 @@ class HomeScreen extends StatelessWidget {
               width: tile,
               child: AspectRatio(
                 aspectRatio: 1.06,
-                child: Material(
+                child: PressScale(
+                  builder: (onHighlightChanged) => Material(
                   color: const Color(0xFF17191D),
                   borderRadius: BorderRadius.circular(14),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
+                    onHighlightChanged: onHighlightChanged,
                     onTapDown: (details) => tapPosition = details.globalPosition,
                     onTap: () {
                       if (i < 2) {
@@ -151,16 +159,18 @@ class HomeScreen extends StatelessWidget {
                       fit: StackFit.expand,
                       children: [
                         if (i < 2)
-                          ColoredBox(
-                            color: i == 0
-                                ? const Color(0xFF382337)
-                                : const Color(0xFF20382D),
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: i == 0
+                                  ? favoritesGradient
+                                  : downloadsGradient,
+                            ),
                             child: Icon(
                               i == 0
                                   ? Icons.favorite_rounded
                                   : Icons.download_rounded,
                               size: 34,
-                              color: Colors.white54,
+                              color: Colors.white,
                             ),
                           )
                         else if (recentTracks[i - 2].imageUrl != null)
@@ -172,13 +182,16 @@ class HomeScreen extends StatelessWidget {
                           )
                         else
                           const FlowLySkeletonBlock(radius: 14),
-                        const Positioned.fill(
+                        Positioned.fill(
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: [Colors.transparent, Color(0xD9000000)],
+                                colors: [
+                                  Colors.transparent,
+                                  Color(i < 2 ? 0x66000000 : 0xD9000000),
+                                ],
                               ),
                             ),
                           ),
@@ -216,6 +229,7 @@ class HomeScreen extends StatelessWidget {
                       ],
                     ),
                   ),
+                ),
                 ),
               ),
             ),
