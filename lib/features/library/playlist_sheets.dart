@@ -1,5 +1,6 @@
 import '../../core/ui/library_gradients.dart';
 import '../player/track_versions.dart';
+import '../rooms/room_service.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -389,6 +390,22 @@ Future<void> showSaveTrackToPlaylistSheet(
               title: const Text('Версии трека'),
               onTap: () => showVersionsSheet(sheetContext, track),
             ),
+            if (RoomService.instance.isGuest)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.groups_rounded, color: Colors.white),
+                title: const Text('Добавить в комнату'),
+                onTap: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  Navigator.of(sheetContext).pop();
+                  final sent = await RoomService.instance.suggest(track);
+                  messenger.showSnackBar(SnackBar(
+                    content: Text(sent
+                        ? 'Трек отправлен в общую очередь'
+                        : 'Не удалось отправить трек'),
+                  ));
+                },
+              ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Container(

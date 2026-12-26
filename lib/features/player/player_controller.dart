@@ -3577,6 +3577,25 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
   }
 
+  bool get isResolvingTrack => _isResolvingTrack;
+
+  void seekTo(Duration target) {
+    if (_hasAudioSource) unawaited(_audioPlayer.seek(target));
+  }
+
+  /// A track as sent to other phones: without paths on this one.
+  Map<String, Object?> trackToShared(PlayerTrack track) => _trackToJson(track)
+    ..remove('localAudioPath')
+    ..remove('localArtworkPath')
+    ..remove('recommendationAffinity')
+    ..removeWhere((_, value) => value == null);
+
+  PlayerTrack? trackFromShared(Map<dynamic, dynamic>? raw) => raw == null
+      ? null
+      : _trackFromJson(Map<dynamic, dynamic>.from(raw)
+        ..remove('localAudioPath')
+        ..remove('localArtworkPath'));
+
   void seek(double value) {
     _progress = value.clamp(0.0, 1.0).toDouble();
     if (_hasAudioSource) {

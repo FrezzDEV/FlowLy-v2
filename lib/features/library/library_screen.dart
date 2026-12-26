@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../rooms/room_screen.dart';
 import '../../core/theme/flowly_accent.dart';
 import '../../core/ui/flowly_skeleton.dart';
 import '../../navigation/circle_reveal_route.dart';
@@ -155,6 +156,19 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   'Из YouTube Music, Deezer и других',
                   useSkeletonWhenNoImage: false,
                   onTap: () => showImportPlaylistDialog(context),
+                ),
+                _LibraryRow(
+                  Icons.groups_rounded,
+                  const Color(0xFF34383F),
+                  'Слушать вместе',
+                  'Комната для друзей и общая очередь',
+                  onTap: () {
+                    draggablePlayerKey.currentState?.close();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) => const RoomScreen()),
+                    );
+                  },
                 ),
                 const SizedBox(height: 20),
                 Row(

@@ -554,6 +554,38 @@ class FlowLyApiService {
         .map((item) => Map<String, dynamic>.from(item)).toList();
   }
 
+  /// A call to the listening rooms. Errors carry the HTTP status.
+  Future<Map<String, dynamic>> roomRequest(
+    String method,
+    String path, [
+    Map<String, Object?>? body,
+  ]) async {
+    if (!isConfigured) throw const FlowLyApiException('Room HTTP 404');
+    await initializeAnonymous();
+    final request = http.Request(method, _uri('/rooms$path'));
+    request.headers.addAll(_headers);
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    final client = http.Client();
+    try {
+      final response = await http.Response.fromStream(
+        await client.send(request).timeout(const Duration(seconds: 20)),
+      ).timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw FlowLyApiException('Room HTTP ${response.statusCode}');
+      }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! Map<String, dynamic>) {
+        throw const FlowLyApiException('Invalid room response');
+      }
+      return decoded;
+    } finally {
+      client.close();
+    }
+  }
+
   /// Which of these tracks listeners have marked as AI-generated.
   Future<List<int>> fetchAiFlags(List<int> ids) async {
     final response = await http
