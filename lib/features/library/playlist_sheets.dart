@@ -1,4 +1,5 @@
 import '../../core/ui/library_gradients.dart';
+import '../player/track_versions.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -382,6 +383,12 @@ Future<void> showSaveTrackToPlaylistSheet(
                 ),
               const Divider(color: Colors.white12),
             ],
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.layers_rounded, color: Colors.white),
+              title: const Text('Версии трека'),
+              onTap: () => showVersionsSheet(sheetContext, track),
+            ),
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Container(

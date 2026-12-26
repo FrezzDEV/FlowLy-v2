@@ -229,6 +229,8 @@ jobs:
           import org.schabi.newpipe.extractor.NewPipe
           import org.schabi.newpipe.extractor.Page
           import org.schabi.newpipe.extractor.playlist.PlaylistInfo
+          import org.schabi.newpipe.extractor.search.SearchInfo
+          import org.schabi.newpipe.extractor.stream.StreamInfoItem
           import org.schabi.newpipe.extractor.ServiceList
           import org.schabi.newpipe.extractor.downloader.Downloader
           import org.schabi.newpipe.extractor.downloader.Request
@@ -308,6 +310,21 @@ jobs:
                   )
               }
 
+              fun searchMusic(query: String): List<Map<String, Any>> {
+                  require(query.length in 1..300) { "Invalid query" }
+                  initialize()
+                  val handler = ServiceList.YouTube.searchQHFactory.fromQuery(query, listOf("music_songs"), "")
+                  val info = SearchInfo.getInfo(ServiceList.YouTube, handler)
+                  return info.relatedItems.filterIsInstance<StreamInfoItem>().take(10).map {
+                      mapOf(
+                          "videoId" to (Regex("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})").find(it.url)?.groupValues?.get(1) ?: ""),
+                          "title" to it.name,
+                          "uploader" to (it.uploaderName ?: ""),
+                          "duration" to it.duration
+                      )
+                  }
+              }
+
               fun resolveAudioStream(videoId: String, quality: String): Map<String, Any> {
                   require(Regex("^[A-Za-z0-9_-]{11}$").matches(videoId)) { "Invalid YouTube video ID" }
                   initialize()
@@ -355,6 +372,18 @@ jobs:
                                       Handler(Looper.getMainLooper()).post { result.success(playlist) }
                                   } catch (error: Throwable) {
                                       Handler(Looper.getMainLooper()).post { result.error("NEWPIPE_PLAYLIST_FAILED", error.message ?: error.javaClass.name, null) }
+                                  }
+                              }
+                              return@setMethodCallHandler
+                          }
+                          if (call.method == "searchMusic") {
+                              val query = call.argument<String>("query") ?: ""
+                              FlowLyExtractorExecutor.executor.execute {
+                                  try {
+                                      val rows = FlowLyNewPipe.searchMusic(query)
+                                      Handler(Looper.getMainLooper()).post { result.success(rows) }
+                                  } catch (error: Throwable) {
+                                      Handler(Looper.getMainLooper()).post { result.error("NEWPIPE_SEARCH_FAILED", error.message ?: error.javaClass.name, null) }
                                   }
                               }
                               return@setMethodCallHandler

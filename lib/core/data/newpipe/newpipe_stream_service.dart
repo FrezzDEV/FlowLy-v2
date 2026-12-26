@@ -85,6 +85,24 @@ class NewPipeStreamService {
     );
   }
 
+  /// Songs from YouTube Music's own search.
+  Future<List<YoutubeItem>> searchMusic(String query) async {
+    final rows = await _channel.invokeListMethod<dynamic>(
+      'searchMusic',
+      <String, dynamic>{'query': query},
+    ).timeout(const Duration(seconds: 15));
+    return [
+      for (final row in (rows ?? const []).whereType<Map>())
+        (
+          videoId: (row['videoId'] ?? '').toString(),
+          title: (row['title'] ?? '').toString(),
+          uploader: (row['uploader'] ?? '').toString(),
+          duration: row['duration'] is num ? (row['duration'] as num).toInt() : 0,
+          thumbnail: '',
+        ),
+    ];
+  }
+
   Future<String> resolveAudioUrl(String videoId) async =>
       (await resolveAudioStream(videoId)).url;
 }

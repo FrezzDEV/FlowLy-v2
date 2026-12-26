@@ -211,6 +211,17 @@ class DeezerService {
   Future<List<Map<String, dynamic>>> fetchArtistAlbums(int artistId, {int limit = 50}) =>
       _fetchCatalogItems('/artist/$artistId/albums', {'limit': '$limit'});
 
+  Future<List<String>> fetchAlbumGenres(int albumId) async {
+    final decoded = jsonDecode(await _fetchDirectBody('/album/$albumId'));
+    final genres = decoded is Map ? decoded['genres'] : null;
+    final data = genres is Map ? genres['data'] : null;
+    return [
+      if (data is List)
+        for (final genre in data.whereType<Map>().take(2))
+          if ('${genre['name'] ?? ''}'.isNotEmpty) '${genre['name']}',
+    ];
+  }
+
   Future<List<Map<String, dynamic>>> fetchPopularArtists({int limit = 60}) =>
       _fetchCatalogItems('/chart/0/artists', {'limit': '$limit'});
 

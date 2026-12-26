@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/data/metadata/ai_labels.dart';
 import '../../core/data/metadata/track_metadata.dart';
 import '../../core/theme/flowly_accent.dart';
 import '../player/player_controller.dart';
@@ -20,8 +21,10 @@ class BadgedSubtitle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: TrackMetadataService.instance,
+        listenable: Listenable.merge(
+            [TrackMetadataService.instance, AiLabels.instance]),
         builder: (context, _) {
+          AiLabels.instance.request(track.deezerId);
           final metadata = TrackMetadataService.instance.of(track);
           return Row(
             children: [
@@ -31,6 +34,8 @@ class BadgedSubtitle extends StatelessWidget {
                   child: Icon(Icons.explicit_rounded,
                       size: 17, color: Colors.white54, semanticLabel: '18+'),
                 ),
+              if (AiLabels.instance.isAi(track.deezerId))
+                _badge('AI', Colors.white24, Colors.white),
               if (isNewRelease(metadata.releaseDate, DateTime.now()))
                 _badge(
                   'Новый',

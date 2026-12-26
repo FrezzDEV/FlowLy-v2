@@ -20,6 +20,7 @@ import '../../core/data/lastfm/lastfm_service.dart';
 import '../../core/data/providers/audius/audius_provider.dart';
 import '../../core/data/providers/common/stream_provider.dart';
 import '../library/backup.dart';
+import '../profile/listening_stats.dart';
 import '../library/playlist_import.dart';
 import 'fade.dart';
 import 'favorite_artists.dart';
@@ -71,9 +72,9 @@ class PlayerTrack {
   /// Relative similarity confidence assigned to a candidate source (0..1).
   final double recommendationAffinity;
 
-  PlayerTrack copyWith({String? localAudioPath, bool clearLocalAudioPath = false, String? localArtworkPath, bool clearLocalArtworkPath = false}) => PlayerTrack(
+  PlayerTrack copyWith({String? videoId, String? localAudioPath, bool clearLocalAudioPath = false, String? localArtworkPath, bool clearLocalArtworkPath = false}) => PlayerTrack(
     title: title, artist: artist, color: color, icon: icon, duration: duration,
-    album: album, imageUrl: imageUrl, deezerId: deezerId, videoId: videoId, previewUrl: previewUrl,
+    album: album, imageUrl: imageUrl, deezerId: deezerId, videoId: videoId ?? this.videoId, previewUrl: previewUrl,
     deezerLink: deezerLink, artistImageUrl: artistImageUrl, deezerArtistId: deezerArtistId,
     deezerAlbumId: deezerAlbumId, albumTrackCount: albumTrackCount,
     localAudioPath: clearLocalAudioPath ? null : (localAudioPath ?? this.localAudioPath),
@@ -417,6 +418,7 @@ class PlayerController extends ChangeNotifier {
         return;
       }
       _applyFade(position);
+      _countListening(position);
       final duration = currentPlaybackDuration;
       if (duration.inMilliseconds > 0) {
         _progress = (position.inMilliseconds / duration.inMilliseconds)
@@ -2031,6 +2033,48 @@ class PlayerController extends ChangeNotifier {
 
   Duration get position => _hasAudioSource ? _audioPlayer.position : Duration.zero;
 
+  Duration _countedPosition = Duration.zero;
+  String _countedTrack = '';
+  int _uncountedMs = 0;
+  final Map<int, List<String>> _albumGenres = {};
+
+  /// Adds the played time to the musical profile; seeks are not counted.
+  void _countListening(Duration position) {
+    final track = _currentTrack;
+    final key = '${track.artist}|${track.title}';
+    final step = (position - _countedPosition).inMilliseconds;
+    final sameTrack = key == _countedTrack;
+    _countedPosition = position;
+    _countedTrack = key;
+    if (!sameTrack || !_isPlaying || step <= 0 || step > 2000) return;
+    _uncountedMs += step;
+    if (_uncountedMs < 5000) return;
+    final seconds = _uncountedMs ~/ 1000;
+    _uncountedMs -= seconds * 1000;
+    unawaited(_recordListening(track, seconds));
+  }
+
+  Future<void> _recordListening(PlayerTrack track, int seconds) async {
+    var genres = [for (final tag in _currentTrackTags.take(2)) tag.name];
+    final albumId = track.deezerAlbumId;
+    if (genres.isEmpty && albumId != null) {
+      try {
+        genres = _albumGenres[albumId] ??=
+            await DeezerService.instance.fetchAlbumGenres(albumId);
+      } catch (_) {
+        // The time is counted without a genre.
+      }
+    }
+    await ListeningStats.instance.add(
+      listened: seconds,
+      artist: primaryArtist(track.artist),
+      track: '${track.artist} - ${track.title}',
+      genres: genres,
+    );
+  }
+
+  PlayerTrack trackFromDeezer(DeezerTrackData data) => _fromDeezer(data);
+
   void _prefetchLyrics(PlayerTrack track) {
     // A downloaded track keeps its text for listening without a network.
     if (_downloadedTracks.any((item) => _sameTrack(item, track))) {
@@ -3183,6 +3227,50 @@ class PlayerController extends ChangeNotifier {
     return matches;
   }
 
+  Future<List<String>> _searchOnPhone(PlayerTrack track) async {
+    try {
+      final rows = await NewPipeStreamService.instance
+          .searchMusic('${primaryArtist(track.artist)} ${track.title}');
+      return [
+        for (final row in rows)
+          if (row.videoId.length == 11 &&
+              isSameRecording(
+                title: row.title,
+                artist: youtubeEntry('', row.uploader).artist,
+                duration: Duration(seconds: row.duration),
+                wantedTitle: track.title,
+                wantedArtist: track.artist,
+                wantedDuration: track.duration,
+              ))
+            row.videoId,
+      ].take(3).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// A source that stopped working is replaced inside the playlists; the track
+  /// itself, its place and its name stay as they were.
+  Future<void> _rememberSource(PlayerTrack track, String videoId) async {
+    if (track.videoId == null || track.videoId == videoId) return;
+    if (videoId.length != 11) return;
+    var changed = false;
+    _playlists = [
+      for (final playlist in _playlists)
+        playlist.copyWith(tracks: [
+          for (final item in playlist.tracks)
+            if (item.videoId == track.videoId)
+              () {
+                changed = true;
+                return item.copyWith(videoId: videoId);
+              }()
+            else
+              item,
+        ]),
+    ];
+    if (changed) await _persistPlaylists();
+  }
+
   Future<void> _startTrackPlayback(PlayerTrack track) async {
     final startOverride = debugStartPlayback;
     if (startOverride != null) {
@@ -3263,6 +3351,9 @@ class PlayerController extends ChangeNotifier {
               request,
               () => _audioPlayer.setUrl(url),
             );
+            if (request == _audioRequest) {
+              unawaited(_rememberSource(track, candidate));
+            }
           },
           isCancelled: () => request != _audioRequest,
           maxAttempts: 4,
@@ -3332,6 +3423,12 @@ class PlayerController extends ChangeNotifier {
       yield videoId;
     }
     var found = matches.isNotEmpty;
+    // The phone's own YouTube Music search works while the server sleeps.
+    for (final videoId in await _searchOnPhone(track)) {
+      if (videoId == track.videoId || matches.contains(videoId)) continue;
+      found = true;
+      yield videoId;
+    }
     final query = TrackQuery(
       title: track.title,
       artist: track.artist,
@@ -3368,6 +3465,7 @@ class PlayerController extends ChangeNotifier {
     final request = ++_audioRequest;
     final resumeAt = _audioPlayer.position;
     try {
+      // A dead upload is replaced by the next matching one.
       final videoId = _currentTrack.videoId ??
           await FlowLyApiService.instance
               .resolveYouTubeVideoId(_currentTrack.deezerId!, refresh: true);

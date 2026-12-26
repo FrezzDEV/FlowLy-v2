@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../profile/profile_screen.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/data/api/flowly_api_service.dart';
@@ -221,6 +222,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 24),
             const _SettingsSectionTitle('Приложение'),
             const SizedBox(height: 8),
+            _SettingsRow(
+              icon: Icons.insights_rounded,
+              title: 'Музыкальный профиль',
+              subtitle: 'Жанры, исполнители и время прослушивания',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
+              ),
+            ),
             const _SettingsRow(icon: Icons.palette_outlined, title: 'Внешний вид', subtitle: 'Настройки оформления FlowLy'),
             const _SettingsRow(icon: Icons.language_rounded, title: 'Язык', subtitle: 'Русский'),
             const SizedBox(height: 24),

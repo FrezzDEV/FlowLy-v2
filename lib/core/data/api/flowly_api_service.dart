@@ -554,6 +554,22 @@ class FlowLyApiService {
         .map((item) => Map<String, dynamic>.from(item)).toList();
   }
 
+  /// Which of these tracks listeners have marked as AI-generated.
+  Future<List<int>> fetchAiFlags(List<int> ids) async {
+    final response = await http
+        .get(_uri('/tracks/ai-flags', {'ids': ids.join(',')}), headers: _headers)
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('AI flags HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    final found = decoded is Map ? decoded['ids'] : null;
+    return [
+      if (found is List)
+        for (final id in found.whereType<num>()) id.toInt(),
+    ];
+  }
+
   Future<void> reportAiTrack(int deezerId, {String reason = 'suspected_ai', String? details}) async {
     await initializeAnonymous();
     final response = await http.post(

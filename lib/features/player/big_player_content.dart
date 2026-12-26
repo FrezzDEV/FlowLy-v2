@@ -1,3 +1,4 @@
+import '../../core/data/metadata/ai_labels.dart';
 import '../../core/ui/download_ring.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -479,6 +480,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
     if (confirmed != true || !mounted) return;
     try {
       await FlowLyApiService.instance.reportAiTrack(deezerId);
+      await AiLabels.instance.markReported(deezerId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Жалоба отправлена')),
