@@ -1,6 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
 
 class LyricsSyllable {
   const LyricsSyllable(this.start, this.end, this.text);
@@ -112,13 +115,14 @@ class LrclibService {
     final pending = _inFlight[key];
     if (pending != null) return pending;
 
-    final request = _fetchUncached(
-      deezerId: deezerId,
-      title: title,
-      artist: artist,
-      album: album,
-      duration: duration,
-    );
+    final request = _read(key).then((saved) async => saved ??
+        await _fetchUncached(
+          deezerId: deezerId,
+          title: title,
+          artist: artist,
+          album: album,
+          duration: duration,
+        ));
     _inFlight[key] = request;
     try {
       final result = await request;
@@ -127,6 +131,65 @@ class LrclibService {
       return result;
     } finally {
       _inFlight.remove(key);
+    }
+  }
+
+  /// Saves the text on the phone, for a downloaded track.
+  Future<void> keep({
+    int? deezerId,
+    required String title,
+    required String artist,
+    required String album,
+    required Duration duration,
+  }) async {
+    try {
+      final lyrics = await fetch(
+        deezerId: deezerId,
+        title: title,
+        artist: artist,
+        album: album,
+        duration: duration,
+      );
+      if (lyrics == null) return;
+      final file = await _file(_cacheKey(
+        deezerId: deezerId,
+        title: title,
+        artist: artist,
+        album: album,
+        duration: duration,
+      ));
+      await file.parent.create(recursive: true);
+      await file.writeAsString(encodeLyrics(lyrics));
+    } catch (_) {
+      // Tried again the next time the track is played.
+    }
+  }
+
+  @visibleForTesting
+  Directory? debugDirectory;
+
+  @visibleForTesting
+  void debugForget() => _cache.clear();
+
+  Future<File> _file(String key) async {
+    final root = debugDirectory ??
+        Directory(
+            '${(await getApplicationSupportDirectory()).path}/FlowLy/lyrics');
+    // A short stable name: titles can be longer than a file name may be.
+    var hash = 0x811c9dc5;
+    for (final byte in utf8.encode(key)) {
+      hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
+    }
+    return File('${root.path}/${hash.toRadixString(16)}_${key.length}.json');
+  }
+
+  Future<TrackLyrics?> _read(String key) async {
+    try {
+      final file = await _file(key);
+      if (!await file.exists()) return null;
+      return decodeLyrics(await file.readAsString());
+    } catch (_) {
+      return null;
     }
   }
 
@@ -344,4 +407,42 @@ Map<dynamic, dynamic>? pickLyricsMatch(
     }
   }
   return best;
+}
+
+String encodeLyrics(TrackLyrics lyrics) => jsonEncode({
+      'plain': lyrics.plain,
+      'synced': [
+        for (final line in lyrics.synced)
+          {
+            't': line.time.inMilliseconds,
+            'x': line.text,
+            's': [
+              for (final part in line.syllables)
+                [
+                  part.start.inMilliseconds,
+                  part.end.inMilliseconds,
+                  part.text,
+                ],
+            ],
+          },
+      ],
+    });
+
+TrackLyrics decodeLyrics(String text) {
+  final data = jsonDecode(text) as Map<String, dynamic>;
+  Duration ms(dynamic value) => Duration(milliseconds: (value as num).toInt());
+  return TrackLyrics(
+    plain: data['plain'] as String?,
+    synced: [
+      for (final line in data['synced'] as List)
+        LyricsLine(
+          ms(line['t']),
+          line['x'] as String,
+          syllables: [
+            for (final part in line['s'] as List)
+              LyricsSyllable(ms(part[0]), ms(part[1]), part[2] as String),
+          ],
+        ),
+    ],
+  );
 }

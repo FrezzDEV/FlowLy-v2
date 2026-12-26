@@ -6,6 +6,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import '../../core/data/metadata/track_metadata.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../../core/data/lyrics/lrclib_service.dart';
+import '../library/playlist_sheets.dart';
 import '../player/player_controller.dart';
 import 'track_badges.dart';
 import 'artist_profile_screen.dart';
@@ -432,6 +433,7 @@ class SearchScreenState extends State<SearchScreen> {
         if (searched) unawaited(_player.recordSelectedSearchTrack(track));
         await _player.playTrack(track);
       },
+      onLongPress: () => showSaveTrackToPlaylistSheet(context, track),
       trailing: const Icon(Icons.play_arrow_rounded),
     );
     if (!searched && !removeFromHistory) return tile;

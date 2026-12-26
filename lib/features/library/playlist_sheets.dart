@@ -356,6 +356,32 @@ Future<void> showSaveTrackToPlaylistSheet(
               style: const TextStyle(color: Colors.white60),
             ),
             const SizedBox(height: 18),
+            if (controller.currentTrack.title.isNotEmpty &&
+                (controller.currentTrack.title != track.title ||
+                    controller.currentTrack.artist != track.artist)) ...[
+              for (final (icon, label, action) in [
+                (
+                  Icons.playlist_play_rounded,
+                  'Играть следующим',
+                  controller.playNext,
+                ),
+                (
+                  Icons.queue_music_rounded,
+                  'Добавить в очередь',
+                  controller.addToQueue,
+                ),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(icon, color: Colors.white),
+                  title: Text(label),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    action(track);
+                  },
+                ),
+              const Divider(color: Colors.white12),
+            ],
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Container(

@@ -139,6 +139,7 @@ class PopularTrackRow extends StatelessWidget {
       ),
       onTap: () =>
           PlayerController.instance.playTrack(track, queue: queue),
+      onLongPress: () => showSaveTrackToPlaylistSheet(context, track),
     );
   }
 }

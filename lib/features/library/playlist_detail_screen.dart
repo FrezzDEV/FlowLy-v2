@@ -527,6 +527,8 @@ class PlaylistDetailScreen extends StatelessWidget {
                                 ),
                               ],
                             ),
+                            onLongPress: () =>
+                                showSaveTrackToPlaylistSheet(context, track),
                             onTap: () {
                               controller.playTrack(track, queue: playlist.tracks);
                               draggablePlayerKey.currentState?.open();

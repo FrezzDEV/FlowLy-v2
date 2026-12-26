@@ -575,16 +575,22 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                   ),
                   const SizedBox(height: 12),
                   Expanded(
-                    child: ListView.separated(
+                    child: ReorderableListView.builder(
+                      buildDefaultDragHandles: false,
                       padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                       itemCount: visibleTracks.length,
-                      separatorBuilder: (_, __) =>
-                          const Divider(height: 1, color: Colors.white10),
+                      onReorder: _player.moveInQueue,
                       itemBuilder: (context, index) {
                         final track = visibleTracks[index];
                         final isCurrent = index == currentIndex ||
                             (currentIndex < 0 && index == 0);
-                        return ListTile(
+                        // Only what is still to play can be moved or removed.
+                        final canEdit = !isCurrent && index > currentIndex;
+                        final key = ValueKey(
+                          'queue:${track.deezerId ?? track.videoId}:'
+                          '${track.title}:${track.artist}',
+                        );
+                        final row = ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                           leading: ClipRRect(
                             borderRadius: BorderRadius.circular(6),
@@ -628,9 +634,26 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                           ),
                           trailing: isCurrent
                               ? _NowPlayingBars(isPlaying: _player.isPlaying)
-                              : Text(
-                                  _formatSeconds(track.playbackDuration.inSeconds.toDouble()),
-                                  style: const TextStyle(color: Colors.white38, fontSize: 11),
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _formatSeconds(track.playbackDuration.inSeconds.toDouble()),
+                                      style: const TextStyle(color: Colors.white38, fontSize: 11),
+                                    ),
+                                    if (canEdit)
+                                      ReorderableDragStartListener(
+                                        index: index,
+                                        child: const SizedBox(
+                                          width: 40,
+                                          height: 44,
+                                          child: Icon(
+                                            Icons.drag_handle_rounded,
+                                            color: Colors.white54,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                           onTap: isCurrent
                               ? () => Navigator.of(sheetContext).pop()
@@ -638,6 +661,22 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                                   Navigator.of(sheetContext).pop();
                                   unawaited(_player.playQueuedTrack(track));
                                 },
+                        );
+                        if (!canEdit) return KeyedSubtree(key: key, child: row);
+                        return Dismissible(
+                          key: key,
+                          direction: DismissDirection.endToStart,
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 22),
+                            color: Colors.red.withValues(alpha: .18),
+                            child: const Icon(
+                              Icons.delete_outline_rounded,
+                              color: Colors.redAccent,
+                            ),
+                          ),
+                          onDismissed: (_) => _player.removeFromQueue(track),
+                          child: row,
                         );
                       },
                     ),

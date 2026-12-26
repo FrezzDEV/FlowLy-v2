@@ -345,6 +345,12 @@ class PlayerController extends ChangeNotifier {
   /// Tracks queued from local data until the radio answers.
   final Set<String> _provisional = <String>{};
 
+  /// Queued by hand: they keep their place ahead of the radio.
+  final Set<String> _manual = <String>{};
+
+  /// Removed by hand: the radio must not bring them back to this queue.
+  final Set<String> _dismissed = <String>{};
+
   /// Test seams: replace the network sources, audio start and retry pause.
   @visibleForTesting
   RadioSources Function(PlayerTrack seed)? debugRadioSources;
@@ -566,6 +572,70 @@ class PlayerController extends ChangeNotifier {
   PlaybackRepeatMode get repeatMode => _repeatMode;
   List<PlayerTrack> get queue => List<PlayerTrack>.unmodifiable(_playQueue);
   int get currentQueueIndex => _playQueue.indexWhere((item) => _sameTrack(item, _currentTrack));
+
+  /// Puts the track right after the current one.
+  Future<void> playNext(PlayerTrack track) => _enqueue(track, first: true);
+
+  /// Puts the track after the ones already queued by hand, before the radio.
+  Future<void> addToQueue(PlayerTrack track) => _enqueue(track, first: false);
+
+  Future<void> _enqueue(PlayerTrack track, {required bool first}) async {
+    if (_currentTrack.title.isEmpty) return playTrack(track);
+    if (_sameTrack(track, _currentTrack)) return;
+    _unavailable.remove(trackTextKey(track));
+    _dismissed.remove(trackTextKey(track));
+    final queue = [
+      for (final item in _playQueue)
+        if (!_sameTrack(item, track)) item,
+    ];
+    var at = queue.indexWhere((item) => _sameTrack(item, _currentTrack));
+    if (at < 0) {
+      queue.insert(0, _currentTrack);
+      at = 0;
+    }
+    at++;
+    if (!first) {
+      while (at < queue.length && _manual.contains(trackTextKey(queue[at]))) {
+        at++;
+      }
+    }
+    queue.insert(at, track);
+    _manual.add(trackTextKey(track));
+    _commitQueue(queue);
+  }
+
+  /// Drag and drop among the upcoming tracks, with the indexes of
+  /// `ReorderableListView.onReorder`.
+  void moveInQueue(int oldIndex, int newIndex) {
+    final current = currentQueueIndex;
+    if (oldIndex <= current || oldIndex >= _playQueue.length) return;
+    if (newIndex > oldIndex) newIndex--;
+    final target = newIndex.clamp(current + 1, _playQueue.length - 1).toInt();
+    if (target == oldIndex) return;
+    final queue = List<PlayerTrack>.of(_playQueue);
+    queue.insert(target, queue.removeAt(oldIndex));
+    _commitQueue(queue);
+  }
+
+  void removeFromQueue(PlayerTrack track) {
+    if (_sameTrack(track, _currentTrack)) return;
+    _dismissed.add(trackTextKey(track));
+    _manual.remove(trackTextKey(track));
+    _replayPool.removeWhere((item) => _sameTrack(item, track));
+    _commitQueue([
+      for (final item in _playQueue)
+        if (!_sameTrack(item, track)) item,
+    ]);
+    _ensureUpcoming();
+  }
+
+  void _commitQueue(List<PlayerTrack> queue) {
+    _playQueue = queue;
+    // What the listener arranged is no longer a stand-in to be replaced.
+    _provisional.clear();
+    notifyListeners();
+    unawaited(_prefetchNextTrack());
+  }
 
   void cycleRepeatMode() {
     _repeatMode = switch (_repeatMode) {
@@ -1962,6 +2032,11 @@ class PlayerController extends ChangeNotifier {
   Duration get position => _hasAudioSource ? _audioPlayer.position : Duration.zero;
 
   void _prefetchLyrics(PlayerTrack track) {
+    // A downloaded track keeps its text for listening without a network.
+    if (_downloadedTracks.any((item) => _sameTrack(item, track))) {
+      unawaited(_keepLyrics(track));
+      return;
+    }
     unawaited(
       LrclibService.instance.fetch(
         deezerId: track.deezerId,
@@ -1972,6 +2047,15 @@ class PlayerController extends ChangeNotifier {
       ).catchError((Object _) => null),
     );
   }
+
+  Future<void> _keepLyrics(PlayerTrack track) =>
+      LrclibService.instance.keep(
+        deezerId: track.deezerId,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        duration: track.duration,
+      );
 
   /// Starts a new queue. Pass [queue] when the track belongs to an ordered
   /// list such as an album or playlist, so the following tracks play next.
@@ -2025,6 +2109,8 @@ class PlayerController extends ChangeNotifier {
       _replayPool.clear();
       _unavailable.clear();
       _provisional.clear();
+      _manual.clear();
+      _dismissed.clear();
       _cycleStart = _previousTracks.length;
       _queueContext = context == null ? null : List<PlayerTrack>.of(context);
       final start = context?.indexWhere((item) => _sameTrack(item, track)) ?? -1;
@@ -2159,7 +2245,11 @@ class PlayerController extends ChangeNotifier {
 
   void _appendRecommendations(List<PlayerTrack> batch) {
     final heard = [..._previousTracks, ..._recentlyPlayed];
-    final allowed = batch.where(_isRecommendable).toList(growable: false);
+    final allowed = batch
+        .where((item) =>
+            _isRecommendable(item) &&
+            !_dismissed.contains(trackTextKey(item)))
+        .toList(growable: false);
     // Real recommendations replace the stand-ins that have not started yet.
     final index = currentQueueIndex;
     final kept = [
@@ -2900,6 +2990,7 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
         await _persistPlaylists();
       }
+      unawaited(_keepLyrics(track));
       return destination.path;
     } catch (_) {
       if (partialFile != null) {
