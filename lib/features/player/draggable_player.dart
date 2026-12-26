@@ -12,6 +12,8 @@ import '../library/playlist_sheets.dart';
 final GlobalKey<DraggableViewState> draggablePlayerKey =
     GlobalKey<DraggableViewState>();
 
+const double miniPlayerHeight = 56;
+
 /// Один виджет-карточка: мини-плеер и полный плеер — это одно и то же,
 /// все размеры/позиции считаются из одного progress (0 = мини, 1 = полный).
 class DraggableView extends StatefulWidget {
@@ -30,7 +32,7 @@ class DraggableView extends StatefulWidget {
 
 class DraggableViewState extends State<DraggableView>
     with TickerProviderStateMixin {
-  static const double _miniHeight = 56;
+  static const double _miniHeight = miniPlayerHeight;
   static const double _miniMargin = 0;
   static const double _miniRadius = 12;
   static const double _navBarHeight = 54; // высота NavigationBar в app.dart

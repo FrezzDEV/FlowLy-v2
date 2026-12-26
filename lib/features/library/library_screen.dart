@@ -1,3 +1,4 @@
+import '../../core/ui/library_gradients.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -104,6 +105,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const Color(0xFF7D376F),
                   favorites.name,
                   '${favorites.tracks.length} треков',
+                  gradient: favoritesGradient,
                   useSkeletonWhenNoImage: false,
                   onTapAt: (position) => _openPlaylist(
                     context,
@@ -116,6 +118,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   const Color(0xFF32664E),
                   downloads.name,
                   '${downloads.tracks.length} треков',
+                  gradient: downloadsGradient,
                   useSkeletonWhenNoImage: false,
                   onTapAt: (position) => _openPlaylist(
                     context,
@@ -134,15 +137,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     PlayerController.offlinePlaylistId,
                     position,
                   ),
-                ),
-                _LibraryRow(
-                  Icons.add_rounded,
-                  const Color(0xFF34383F),
-                  'Добавить плейлист',
-                  'Создать свою подборку',
-                  onTap: () async {
-                    await showCreatePlaylistDialog(context);
-                  },
                 ),
                 _LibraryRow(
                   Icons.download_for_offline_rounded,
@@ -202,6 +196,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     onTapAt: (position) =>
                         _openPlaylist(context, playlist.id, position),
                   ),
+                _LibraryRow(
+                  Icons.add_rounded,
+                  const Color(0xFF34383F),
+                  'Добавить плейлист',
+                  'Создать свою подборку',
+                  onTap: () async {
+                    await showCreatePlaylistDialog(context);
+                  },
+                ),
               ] else if (_category == 1) ...[
                 const Text(
                   'Исполнители',
@@ -367,6 +370,7 @@ class _LibraryRow extends StatelessWidget {
     this.networkImageUrl,
     this.useSkeletonWhenNoImage = false,
     this.isBookmarked = false,
+    this.gradient,
   }) : assert(onTap != null || onTapAt != null);
 
   final IconData icon;
@@ -379,6 +383,7 @@ class _LibraryRow extends StatelessWidget {
   final String? networkImageUrl;
   final bool useSkeletonWhenNoImage;
   final bool isBookmarked;
+  final Gradient? gradient;
 
   @override
   Widget build(BuildContext context) {
@@ -403,6 +408,7 @@ class _LibraryRow extends StatelessWidget {
           height: 52,
           decoration: BoxDecoration(
             color: color,
+            gradient: gradient,
             borderRadius: BorderRadius.circular(14),
           ),
           child: networkImageUrl != null && networkImageUrl!.isNotEmpty

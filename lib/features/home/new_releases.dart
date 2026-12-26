@@ -54,39 +54,94 @@ List<Release> pickReleases(
   return result;
 }
 
+/// Artists similar to the followed ones, without the followed themselves.
+List<({int id, String name})> pickSimilar(
+  List<List<Map<String, dynamic>>> related,
+  Iterable<String> followed, {
+  int limit = 10,
+}) {
+  final skip = {for (final name in followed) name.trim().toLowerCase()};
+  final result = <({int id, String name})>[];
+  final seen = <int>{};
+  // One from each followed artist in turn, so that all of them count.
+  for (var row = 0; result.length < limit; row++) {
+    var any = false;
+    for (final list in related) {
+      if (row >= list.length) continue;
+      any = true;
+      final id = (list[row]['id'] as num?)?.toInt();
+      final name = '${list[row]['name'] ?? ''}'.trim();
+      if (id == null || name.isEmpty || !seen.add(id)) continue;
+      if (skip.contains(name.toLowerCase())) continue;
+      result.add((id: id, name: name));
+      if (result.length == limit) break;
+    }
+    if (!any) break;
+  }
+  return result;
+}
+
+/// The followed artists' releases first, then those of similar artists.
+/// Editorial releases only stand in while nobody is followed.
 Future<List<Release>> _loadReleases() async {
   final now = DateTime.now();
-  Future<List<Release>> ofArtist(String name) async {
+  Future<List<Release>> albumsOf(int id, String name) async {
     try {
-      final artist = await TrackMetadataService.instance
-          .resolveArtist(ArtistCredit(name));
-      if (artist.id == null) return const [];
       final albums =
-          await DeezerService.instance.fetchArtistAlbums(artist.id!, limit: 50);
-      return pickReleases(albums, now: now, artist: artist.name)
-          .take(3)
-          .toList();
+          await DeezerService.instance.fetchArtistAlbums(id, limit: 50);
+      return pickReleases(albums, now: now, artist: name).take(3).toList();
     } catch (_) {
       return const [];
     }
   }
 
-  final favorites = await Future.wait(
-    PlayerController.instance.favoriteArtists.take(8).map(ofArtist),
-  );
-  var editorial = const <Release>[];
-  try {
-    editorial = pickReleases(
-      await DeezerService.instance.fetchNewReleases(),
-      now: now,
-    );
-  } catch (_) {
-    // The favorites' releases are still shown.
+  final followed =
+      PlayerController.instance.favoriteArtists.take(8).toList();
+  if (followed.isEmpty) {
+    try {
+      return pickReleases(
+        await DeezerService.instance.fetchNewReleases(),
+        now: now,
+      ).take(20).toList();
+    } catch (_) {
+      return const [];
+    }
   }
-  final mine = favorites.expand((list) => list).toList()
-    ..sort((a, b) => b.date.compareTo(a.date));
+
+  final artists = await Future.wait(followed.map((name) async {
+    try {
+      final artist = await TrackMetadataService.instance
+          .resolveArtist(ArtistCredit(name));
+      return artist.id == null ? null : (id: artist.id!, name: artist.name);
+    } catch (_) {
+      return null;
+    }
+  }));
+  final found = artists.whereType<({int id, String name})>().toList();
+
+  Future<List<Release>> newestOf(
+    List<({int id, String name})> list,
+  ) async {
+    final releases = await Future.wait(
+      list.map((artist) => albumsOf(artist.id, artist.name)),
+    );
+    return releases.expand((r) => r).toList()
+      ..sort((a, b) => b.date.compareTo(a.date));
+  }
+
+  final mine = await newestOf(found);
+  final related = await Future.wait(found.map((artist) async {
+    try {
+      return await DeezerService.instance
+          .fetchRelatedArtists(artist.id, limit: 5);
+    } catch (_) {
+      return const <Map<String, dynamic>>[];
+    }
+  }));
+  final similar = await newestOf(pickSimilar(related, followed));
+
   final ids = <int>{};
-  return [...mine, ...editorial]
+  return [...mine, ...similar]
       .where((release) => ids.add(release.id))
       .take(20)
       .toList();

@@ -2,6 +2,15 @@ import 'package:flutter/services.dart';
 
 import '../../settings/playback_settings.dart';
 
+typedef YoutubeItem = ({
+  String videoId,
+  String title,
+  String uploader,
+  int duration,
+  String thumbnail,
+});
+typedef YoutubePlaylist = ({String title, List<YoutubeItem> tracks});
+
 class ResolvedAudioStream {
   const ResolvedAudioStream({required this.url, required this.extension});
 
@@ -51,8 +60,8 @@ class NewPipeStreamService {
   }
 
   /// A public or unlisted YouTube / YouTube Music playlist.
-  Future<({String title, List<({String title, String uploader})> tracks})>
-      fetchPlaylist(String playlistId, {int limit = 500}) async {
+  Future<YoutubePlaylist> fetchPlaylist(String playlistId,
+      {int limit = 500}) async {
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'fetchPlaylist',
       <String, dynamic>{'playlistId': playlistId, 'limit': limit},
@@ -64,8 +73,13 @@ class NewPipeStreamService {
         if (rows is List)
           for (final row in rows.whereType<Map>())
             (
+              videoId: (row['videoId'] ?? '').toString(),
               title: (row['title'] ?? '').toString(),
               uploader: (row['uploader'] ?? '').toString(),
+              duration: row['duration'] is num
+                  ? (row['duration'] as num).toInt().clamp(0, 86400)
+                  : 0,
+              thumbnail: (row['thumbnail'] ?? '').toString(),
             ),
       ],
     );

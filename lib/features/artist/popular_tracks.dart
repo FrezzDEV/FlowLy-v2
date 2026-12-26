@@ -68,7 +68,7 @@ class PopularTracksScreen extends StatelessWidget {
         ),
         body: ListView.builder(
           // Room for the mini player at the bottom.
-          padding: const EdgeInsets.fromLTRB(20, 4, 8, 110),
+          padding: const EdgeInsets.fromLTRB(20, 4, 8, 28),
           itemCount: tracks.length,
           itemBuilder: (context, index) => PopularTrackRow(
             track: tracks[index],

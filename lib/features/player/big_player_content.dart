@@ -1,6 +1,8 @@
+import '../../core/ui/download_ring.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:share_plus/share_plus.dart';
@@ -845,6 +847,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
               ),
               _DownloadAction(
                 state: _dl,
+                revision: _player.downloadRevision,
+                progress: () =>
+                    _player.downloadProgressOf(_track.playerTrack) ?? 0,
                 ink: ink,
                 ring: _ring,
                 arrowController: _arrowController,
@@ -991,6 +996,8 @@ class _LikeAction extends StatelessWidget {
 class _DownloadAction extends StatelessWidget {
   const _DownloadAction({
     required this.state,
+    required this.revision,
+    required this.progress,
     required this.ink,
     required this.ring,
     required this.arrowController,
@@ -1001,6 +1008,8 @@ class _DownloadAction extends StatelessWidget {
   });
 
   final DlState state;
+  final ValueListenable<int> revision;
+  final double Function() progress;
   final Color ink;
   final AnimationController ring;
   final AnimationController arrowController;
@@ -1026,7 +1035,13 @@ class _DownloadAction extends StatelessWidget {
             width: 44,
             height: 44,
             child: Center(
-              child: AnimatedBuilder(
+              child: state == DlState.busy
+                  ? ValueListenableBuilder<int>(
+                      valueListenable: revision,
+                      builder: (context, _, __) =>
+                          DownloadRing(progress: progress(), color: ink),
+                    )
+                  : AnimatedBuilder(
                 animation: Listenable.merge([
                   ring,
                   arrowController,

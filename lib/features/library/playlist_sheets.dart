@@ -1,3 +1,4 @@
+import '../../core/ui/library_gradients.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -402,6 +403,11 @@ Future<void> showSaveTrackToPlaylistSheet(
                     color: playlist.id == PlayerController.favoritesPlaylistId
                         ? const Color(0xFF793A6D)
                         : const Color(0xFF282A31),
+                    gradient: playlist.id == PlayerController.favoritesPlaylistId
+                        ? favoritesGradient
+                        : playlist.id == PlayerController.downloadsPlaylistId
+                            ? downloadsGradient
+                            : null,
                     borderRadius: BorderRadius.circular(13),
                   ),
                   child: playlist.coverPath == null
@@ -411,7 +417,7 @@ Future<void> showSaveTrackToPlaylistSheet(
                               : playlist.id == PlayerController.downloadsPlaylistId
                                   ? Icons.download_rounded
                                   : Icons.queue_music_rounded,
-                          color: Colors.white70,
+                          color: Colors.white,
                           size: 24,
                         )
                       : ClipRRect(

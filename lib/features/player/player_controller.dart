@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -36,6 +37,7 @@ class PlayerTrack {
     this.album = 'Single',
     this.imageUrl,
     this.deezerId,
+    this.videoId,
     this.previewUrl,
     this.deezerLink,
     this.artistImageUrl,
@@ -55,6 +57,9 @@ class PlayerTrack {
   final String album;
   final String? imageUrl;
   final int? deezerId;
+
+  /// The exact YouTube upload of a track imported from YouTube Music.
+  final String? videoId;
   final String? previewUrl;
   final String? deezerLink;
   final String? artistImageUrl;
@@ -68,7 +73,7 @@ class PlayerTrack {
 
   PlayerTrack copyWith({String? localAudioPath, bool clearLocalAudioPath = false, String? localArtworkPath, bool clearLocalArtworkPath = false}) => PlayerTrack(
     title: title, artist: artist, color: color, icon: icon, duration: duration,
-    album: album, imageUrl: imageUrl, deezerId: deezerId, previewUrl: previewUrl,
+    album: album, imageUrl: imageUrl, deezerId: deezerId, videoId: videoId, previewUrl: previewUrl,
     deezerLink: deezerLink, artistImageUrl: artistImageUrl, deezerArtistId: deezerArtistId,
     deezerAlbumId: deezerAlbumId, albumTrackCount: albumTrackCount,
     localAudioPath: clearLocalAudioPath ? null : (localAudioPath ?? this.localAudioPath),
@@ -1001,6 +1006,7 @@ class PlayerController extends ChangeNotifier {
     'imageUrl': track.imageUrl,
     'previewUrl': track.previewUrl,
     'deezerId': track.deezerId,
+    'videoId': track.videoId,
     'deezerLink': track.deezerLink,
     'artistImageUrl': track.artistImageUrl,
     'deezerArtistId': track.deezerArtistId,
@@ -1027,6 +1033,7 @@ class PlayerController extends ChangeNotifier {
       imageUrl: _largeCover(raw['imageUrl']?.toString()),
       previewUrl: raw['previewUrl']?.toString(),
       deezerId: intValue(raw['deezerId']),
+      videoId: raw['videoId']?.toString(),
       deezerLink: raw['deezerLink']?.toString(),
       artistImageUrl: raw['artistImageUrl']?.toString(),
       deezerArtistId: intValue(raw['deezerArtistId']),
@@ -1199,6 +1206,9 @@ class PlayerController extends ChangeNotifier {
   bool _sameTrack(PlayerTrack first, PlayerTrack second) {
     if (first.deezerId != null && second.deezerId != null) {
       return first.deezerId == second.deezerId;
+    }
+    if (first.videoId != null && second.videoId != null) {
+      return first.videoId == second.videoId;
     }
     return first.title == second.title && first.artist == second.artist;
   }
@@ -1632,6 +1642,7 @@ class PlayerController extends ChangeNotifier {
       id: DateTime.now().microsecondsSinceEpoch.toString(),
       name: cleanName,
       tracks: initialTrack == null ? const <PlayerTrack>[] : [initialTrack],
+      isBookmarked: true,
     );
     _playlists = [..._playlists, playlist];
     notifyListeners();
@@ -1667,19 +1678,14 @@ class PlayerController extends ChangeNotifier {
       if (title.isEmpty) title = playlist.title;
       found.addAll(playlist.tracks.map(_fromDeezer));
     } else {
-      final List<ImportEntry> entries;
+      final entries =
+          youtubeId == null ? parseTrackList(input) : const <ImportEntry>[];
       if (youtubeId != null) {
-        final playlist =
-            await NewPipeStreamService.instance.fetchPlaylist(youtubeId);
+        // YouTube's own metadata and upload: nothing to match, nothing lost.
+        final playlist = await _fetchYoutubePlaylist(youtubeId);
         if (title.isEmpty) title = playlist.title;
-        entries = [
-          for (final item in playlist.tracks)
-            youtubeEntry(item.title, item.uploader),
-        ];
-      } else {
-        entries = parseTrackList(input);
-      }
-      if (entries.isEmpty) {
+        found.addAll(playlist.tracks.map(_fromYoutube).whereType<PlayerTrack>());
+      } else if (entries.isEmpty) {
         throw const FormatException(
           'Нужна ссылка на плейлист Deezer или YouTube Music, CSV '
           'или строки «Артист - Название».',
@@ -1711,6 +1717,38 @@ class PlayerController extends ChangeNotifier {
       if (await addTrackToPlaylist(playlist.id, track)) added++;
     }
     return (name: playlist.name, added: added, missing: missing);
+  }
+
+  Future<YoutubePlaylist> _fetchYoutubePlaylist(String id) async {
+    if (id.startsWith('RD')) {
+      throw const FormatException(
+        'Это микс YouTube Music, он у каждого свой и по ссылке не открывается. '
+        'Сохраните его в обычный плейлист и вставьте ссылку на него.',
+      );
+    }
+    try {
+      return await NewPipeStreamService.instance.fetchPlaylist(id);
+    } catch (error) {
+      final reason = error is PlatformException ? error.message : null;
+      throw FormatException(
+        'Не удалось открыть плейлист YouTube Music. Проверьте, что доступ '
+        '«Открытый» или «По ссылке».${reason == null ? '' : ' ($reason)'}',
+      );
+    }
+  }
+
+  PlayerTrack? _fromYoutube(YoutubeItem item) {
+    if (item.videoId.isEmpty || item.title.isEmpty) return null;
+    final entry = youtubeEntry(item.title, item.uploader);
+    return PlayerTrack(
+      title: entry.title,
+      artist: entry.artist.isEmpty ? 'YouTube Music' : entry.artist,
+      color: const Color(0xFF343943),
+      icon: Icons.music_note_rounded,
+      duration: Duration(seconds: item.duration),
+      imageUrl: item.thumbnail.isEmpty ? null : item.thumbnail,
+      videoId: item.videoId,
+    );
   }
 
   Future<PlayerTrack?> _findImported(ImportEntry entry) async {
@@ -2584,7 +2622,10 @@ class PlayerController extends ChangeNotifier {
     if (currentIndex < 0 || nextIndex >= _playQueue.length) return;
 
     final next = _playQueue[nextIndex];
-    if (next.deezerId == null || next.localAudioPath != null) return;
+    if ((next.deezerId == null && next.videoId == null) ||
+        next.localAudioPath != null) {
+      return;
+    }
     // Saving traffic: do not buffer a track that may be skipped.
     if (PlaybackSettings.instance.dataSaver &&
         await PlaybackSettings.instance.isMetered() == true) {
@@ -2702,7 +2743,9 @@ class PlayerController extends ChangeNotifier {
   }
 
   String _downloadKey(PlayerTrack track) =>
-      track.deezerId?.toString() ?? '${track.title}|${track.artist}';
+      track.deezerId?.toString() ??
+      track.videoId ??
+      '${track.title}|${track.artist}';
 
   bool isDownloadInProgress(PlayerTrack track) =>
       _activeDownloads.containsKey(_downloadKey(track));
@@ -2734,14 +2777,44 @@ class PlayerController extends ChangeNotifier {
   /// Downloads a full audio stream to app-private storage for offline playback.
   /// This requires an API-matched YouTube video ID; Deezer previews are never
   /// presented as full offline downloads.
+  /// Bumped whenever a shown download percentage changes.
+  final ValueNotifier<int> downloadRevision = ValueNotifier<int>(0);
+  final Map<String, double> _trackProgress = {};
+  final Map<String, ({int done, int total, String? current})> _batches = {};
+
+  /// 0..1 while the track is downloading, otherwise null.
+  double? downloadProgressOf(PlayerTrack track) =>
+      _trackProgress[_downloadKey(track)];
+
+  /// 0..1 while the batch (a playlist) is downloading, otherwise null.
+  double? batchProgressOf(String batchId) {
+    final batch = _batches[batchId];
+    if (batch == null || batch.total == 0) return null;
+    final current = _trackProgress[batch.current] ?? 0;
+    return ((batch.done + current) / batch.total).clamp(0.0, 1.0).toDouble();
+  }
+
+  void _setTrackProgress(String key, double? value) {
+    final before = _trackProgress[key];
+    if (value == null) {
+      if (_trackProgress.remove(key) != null) downloadRevision.value++;
+      return;
+    }
+    _trackProgress[key] = value;
+    if (before == null || (before * 100).floor() != (value * 100).floor()) {
+      downloadRevision.value++;
+    }
+  }
+
   Future<String> downloadTrack(
     PlayerTrack track, {
     void Function(int received, int? total)? onProgress,
     String playlistId = downloadsPlaylistId,
   }) async {
     final id = track.deezerId;
-    if (id == null) {
-      throw StateError('Для офлайн-загрузки у трека отсутствует Deezer ID.');
+    final videoId = track.videoId;
+    if (id == null && videoId == null) {
+      throw StateError('Для офлайн-загрузки у трека отсутствует источник.');
     }
     final key = _downloadKey(track);
     if (_activeDownloads.containsKey(key)) {
@@ -2749,6 +2822,7 @@ class PlayerController extends ChangeNotifier {
     }
     final client = http.Client();
     _activeDownloads[key] = client;
+    _setTrackProgress(key, 0);
     File? partialFile;
     try {
       ResolvedAudioStream? resolved;
@@ -2769,7 +2843,7 @@ class PlayerController extends ChangeNotifier {
       final root = await getApplicationSupportDirectory();
       final directory = Directory('${root.path}/FlowLy/downloads');
       await directory.create(recursive: true);
-      final safeId = id.toString();
+      final safeId = id?.toString() ?? 'yt_$videoId';
       final destination = File('${directory.path}/$safeId.${stream.extension}');
       partialFile = File('${directory.path}/$safeId.${DateTime.now().microsecondsSinceEpoch}.${stream.extension}.part');
       final request = http.Request('GET', Uri.parse(stream.url));
@@ -2790,6 +2864,9 @@ class PlayerController extends ChangeNotifier {
           sink.add(chunk);
           received += chunk.length;
           onProgress?.call(received, total);
+          if (total != null && total > 0) {
+            _setTrackProgress(key, received / total);
+          }
         }
         await sink.flush();
       } finally {
@@ -2833,24 +2910,50 @@ class PlayerController extends ChangeNotifier {
       if (identical(_activeDownloads[key], client)) {
         _activeDownloads.remove(key);
       }
+      if (!_activeDownloads.containsKey(key)) _setTrackProgress(key, null);
       client.close();
     }
   }
 
   /// Downloads tracks one by one so a single unavailable source does not abort the batch.
-  Future<List<String>> downloadTracks(Iterable<PlayerTrack> tracks) async {
+  Future<List<String>> downloadTracks(
+    Iterable<PlayerTrack> tracks, {
+    String? batchId,
+  }) async {
     final failures = <String>[];
-    for (final track in tracks) {
+    if (batchId != null && _batches.containsKey(batchId)) return failures;
+    final list = tracks.toList();
+    var done = 0;
+    void report(PlayerTrack? current) {
+      if (batchId == null) return;
+      _batches[batchId] = (
+        done: done,
+        total: list.length,
+        current: current == null ? null : _downloadKey(current),
+      );
+      downloadRevision.value++;
+    }
+
+    for (final track in list) {
+      report(track);
       final existing = playlistById(downloadsPlaylistId)?.tracks
           .where((item) => _sameTrack(item, track))
           .cast<PlayerTrack?>()
           .firstWhere((item) => item != null, orElse: () => null);
-      if (existing?.localAudioPath != null && await File(existing!.localAudioPath!).exists()) continue;
+      if (existing?.localAudioPath != null && await File(existing!.localAudioPath!).exists()) {
+        done++;
+        continue;
+      }
       try {
         await downloadTrack(track);
       } catch (error) {
         failures.add('${track.title}: $error');
       }
+      done++;
+    }
+    if (batchId != null) {
+      _batches.remove(batchId);
+      downloadRevision.value++;
     }
     return failures;
   }
@@ -3055,7 +3158,8 @@ class PlayerController extends ChangeNotifier {
       }
     }
 
-    if (track.deezerId != null && FlowLyApiService.instance.isConfigured) {
+    if (track.videoId != null ||
+        (track.deezerId != null && FlowLyApiService.instance.isConfigured)) {
       try {
         // A source counts only once the player has really opened its stream.
         await openFirstPlayable(
@@ -3123,11 +3227,14 @@ class PlayerController extends ChangeNotifier {
   /// The server's match first, then other exact matches from search.
   Stream<String> _videoIdCandidates(PlayerTrack track) async* {
     Object? failure;
-    try {
-      yield await FlowLyApiService.instance
-          .resolveYouTubeVideoId(track.deezerId!);
-    } catch (error) {
-      failure = error;
+    if (track.videoId != null) yield track.videoId!;
+    final deezerId = track.deezerId;
+    if (deezerId != null) {
+      try {
+        yield await FlowLyApiService.instance.resolveYouTubeVideoId(deezerId);
+      } catch (error) {
+        failure = error;
+      }
     }
     final matches = await _findVideoIds(track);
     for (final videoId in matches) {
@@ -3152,7 +3259,7 @@ class PlayerController extends ChangeNotifier {
   Future<void> _refreshStreamAfterError() async {
     if (_refreshingStream ||
         !_isFullTrackSource ||
-        _currentTrack.deezerId == null) {
+        (_currentTrack.deezerId == null && _currentTrack.videoId == null)) {
       return;
     }
     final downloaded = _downloadedTracks
@@ -3170,8 +3277,9 @@ class PlayerController extends ChangeNotifier {
     final request = ++_audioRequest;
     final resumeAt = _audioPlayer.position;
     try {
-      final videoId = await FlowLyApiService.instance
-          .resolveYouTubeVideoId(_currentTrack.deezerId!, refresh: true);
+      final videoId = _currentTrack.videoId ??
+          await FlowLyApiService.instance
+              .resolveYouTubeVideoId(_currentTrack.deezerId!, refresh: true);
       if (request != _audioRequest) return;
       final url = await NewPipeStreamService.instance.resolveAudioUrl(videoId);
       if (request != _audioRequest) return;

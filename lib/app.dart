@@ -210,6 +210,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope<void>(
       // In non-home tabs, Android Back navigates within FlowLy instead of
       // immediately popping the root route and sending the app to background.
@@ -218,14 +219,28 @@ class _AppShellState extends State<AppShell> {
       child: Stack(
       children: [
         Scaffold(
-          body: Navigator(
-            key: _contentNavigatorKey,
-            onGenerateRoute: (_) => MaterialPageRoute<void>(
-              builder: (_) => ValueListenableBuilder<int>(
-                valueListenable: _selectedTab,
-                builder: (context, selected, child) => IndexedStack(
-                  index: selected,
-                  children: _pages,
+          // The mini player floats over the content just above the navigation
+          // bar, so the content has to end where it begins.
+          body: AnimatedBuilder(
+            animation: PlayerController.instance,
+            builder: (_, child) => Padding(
+              padding: EdgeInsets.only(
+                bottom: keyboardOpen ||
+                        PlayerController.instance.currentTrack.title.isEmpty
+                    ? 0
+                    : miniPlayerHeight,
+              ),
+              child: child,
+            ),
+            child: Navigator(
+              key: _contentNavigatorKey,
+              onGenerateRoute: (_) => MaterialPageRoute<void>(
+                builder: (_) => ValueListenableBuilder<int>(
+                  valueListenable: _selectedTab,
+                  builder: (context, selected, child) => IndexedStack(
+                    index: selected,
+                    children: _pages,
+                  ),
                 ),
               ),
             ),

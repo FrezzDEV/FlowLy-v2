@@ -297,7 +297,13 @@ jobs:
                   return mapOf(
                       "title" to info.name,
                       "tracks" to items.take(limit).map {
-                          mapOf("title" to it.name, "uploader" to (it.uploaderName ?: ""))
+                          mapOf(
+                              "videoId" to (Regex("(?:v=|youtu\\.be/)([A-Za-z0-9_-]{11})").find(it.url)?.groupValues?.get(1) ?: ""),
+                              "title" to it.name,
+                              "uploader" to (it.uploaderName ?: ""),
+                              "duration" to it.duration,
+                              "thumbnail" to (it.thumbnails.maxByOrNull { image -> image.height }?.url ?: "")
+                          )
                       }
                   )
               }
