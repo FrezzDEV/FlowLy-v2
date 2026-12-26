@@ -1,0 +1,14 @@
+{
+  "flowlyPlugin": 1,
+  "id": "amoled-green",
+  "name": "AMOLED Green",
+  "author": "FlowLy",
+  "description": "Чёрный фон и зелёный акцент",
+  "colors": {
+    "accent": "#1DE9B6",
+    "background": "#000000",
+    "surface": "#0E0E0E",
+    "navigationBar": "#000000"
+  },
+  "home": { "tileRadius": 8 }
+}

@@ -1,0 +1,12 @@
+{
+  "flowlyPlugin": 1,
+  "id": "minimal-home",
+  "name": "Простая главная",
+  "author": "FlowLy",
+  "description": "Только недавние и новинки, крупные плитки",
+  "home": {
+    "sections": ["recent", "releases"],
+    "recentColumns": 2,
+    "tileRadius": 24
+  }
+}

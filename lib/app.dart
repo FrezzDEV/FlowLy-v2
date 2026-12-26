@@ -1,3 +1,4 @@
+import 'core/theme/flowly_ui.dart';
 import 'package:flutter/material.dart';
 
 import 'core/data/metadata/track_metadata.dart';
@@ -14,10 +15,13 @@ class FlowLyApp extends StatelessWidget {
   const FlowLyApp({super.key});
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<Color>(
-        valueListenable: FlowLyAccent.listenable,
-        builder: (context, accent, _) {
-          const background = Color(0xFF08090B);
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable:
+            Listenable.merge([FlowLyAccent.listenable, FlowLyUi.style]),
+        builder: (context, _) {
+          final ui = FlowLyUi.style.value;
+          final accent = ui.accent ?? FlowLyAccent.color;
+          final background = ui.background;
           return MaterialApp(
             title: 'FlowLy',
             debugShowCheckedModeBanner: false,
@@ -119,7 +123,7 @@ class FlowLyApp extends StatelessWidget {
                   TargetPlatform.windows: _NoPageTransitionsBuilder(),
                 },
               ),
-              fontFamily: 'Roboto',
+              fontFamily: ui.fontFamily,
               splashFactory: NoSplash.splashFactory,
               splashColor: Colors.transparent,
               highlightColor: Colors.transparent,
@@ -139,6 +143,16 @@ class FlowLyApp extends StatelessWidget {
                   splashFactory: NoSplash.splashFactory,
                 ),
               ),
+            ),
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: ui.textScale == 1
+                    ? MediaQuery.textScalerOf(context)
+                    : TextScaler.linear(
+                        MediaQuery.textScalerOf(context).scale(1) *
+                            ui.textScale),
+              ),
+              child: child!,
             ),
             home: const AppShell(),
           );
@@ -169,7 +183,25 @@ class _AppShellState extends State<AppShell> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    FlowLyUi.style.addListener(_restyle);
+  }
+
+  /// Screens read the style while building, so a new one rebuilds all of them
+  /// without losing where the user is.
+  void _restyle() {
+    void visit(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(visit);
+    }
+
+    if (mounted) (context as Element).visitChildren(visit);
+  }
+
+  @override
   void dispose() {
+    FlowLyUi.style.removeListener(_restyle);
     _selectedTab.dispose();
     super.dispose();
   }
@@ -255,7 +287,7 @@ class _AppShellState extends State<AppShell> {
                   labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
                   selectedIndex: _selected,
                   onDestinationSelected: _selectTab,
-                  backgroundColor: const Color(0xFF101114),
+                  backgroundColor: FlowLyUi.style.value.navigationBar,
                   indicatorColor: Colors.transparent,
                   destinations: [
                     NavigationDestination(

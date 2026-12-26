@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 
-const LinearGradient favoritesGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [Color(0xFFFF5E9C), Color(0xFF8E54E9)],
-);
+import '../theme/flowly_ui.dart';
 
-const LinearGradient downloadsGradient = LinearGradient(
-  begin: Alignment.topLeft,
-  end: Alignment.bottomRight,
-  colors: [Color(0xFF2EE59D), Color(0xFF1E88E5)],
-);
+LinearGradient get favoritesGradient => _diagonal(FlowLyUi.style.value.favorites);
+
+LinearGradient get downloadsGradient => _diagonal(FlowLyUi.style.value.downloads);
+
+LinearGradient _diagonal(List<Color> colors) => LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: colors,
+    );

@@ -1,3 +1,4 @@
+import '../../core/theme/flowly_ui.dart';
 import '../../core/ui/library_gradients.dart';
 import 'dart:io';
 
@@ -299,7 +300,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
       tapPosition: tapPosition,
       backButtonKey: backButtonKey,
-      backgroundColor: const Color(0xFF08090B),
+      backgroundColor: FlowLyUi.background,
     );
   }
 
@@ -315,7 +316,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       page: ArtistProfileScreen(artistId: artistId, fallbackTrack: track),
       tapPosition: tapPosition,
       backButtonKey: backButtonKey,
-      backgroundColor: const Color(0xFF08090B),
+      backgroundColor: FlowLyUi.background,
     );
   }
 
@@ -340,7 +341,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
       tapPosition: tapPosition,
       backButtonKey: backButtonKey,
-      backgroundColor: const Color(0xFF08090B),
+      backgroundColor: FlowLyUi.background,
     );
   }
 }

@@ -1,3 +1,4 @@
+import '../../core/theme/flowly_ui.dart';
 import '../../core/ui/library_gradients.dart';
 import '../../core/ui/press_scale.dart';
 import 'package:flutter/material.dart';
@@ -28,34 +29,43 @@ class HomeScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
             sliver: SliverToBoxAdapter(child: _header()),
           ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            sliver: SliverToBoxAdapter(child: _sectionTitle('Недавние')),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
-            sliver: SliverToBoxAdapter(child: _quickGrid()),
-          ),
-          // Not const: a rebuild lets it notice new favorite artists.
-          // ignore: prefer_const_constructors
-          SliverToBoxAdapter(child: NewReleasesSection()),
-          SliverPadding(
-            padding: const EdgeInsets.only(bottom: 28),
-            sliver: SliverToBoxAdapter(child: _popularSection()),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.only(bottom: 28),
-            sliver: SliverToBoxAdapter(child: _mixSection()),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.only(bottom: 28),
-            sliver: SliverToBoxAdapter(child: _recentSection(context)),
-          ),
+          for (final section in FlowLyUi.style.value.homeSections)
+            ..._section(context, section),
         ],
         ),
       ),
     );
   }
+
+  List<Widget> _section(BuildContext context, String section) =>
+      switch (section) {
+        'recent' => [
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverToBoxAdapter(
+                  child: _sectionTitle(_title('recent', 'Недавние'))),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+              sliver: SliverToBoxAdapter(child: _quickGrid()),
+            ),
+          ],
+        // Not const: a rebuild lets it notice new favorite artists.
+        // ignore: prefer_const_constructors
+        'releases' => [SliverToBoxAdapter(child: NewReleasesSection())],
+        'popular' => [_spaced(_popularSection())],
+        'mix' => [_spaced(_mixSection())],
+        'history' => [_spaced(_recentSection(context))],
+        _ => const [],
+      };
+
+  Widget _spaced(Widget child) => SliverPadding(
+        padding: const EdgeInsets.only(bottom: 28),
+        sliver: SliverToBoxAdapter(child: child),
+      );
+
+  String _title(String section, String fallback) =>
+      FlowLyUi.style.value.titles[section] ?? fallback;
 
   Widget _header() {
     return Row(
@@ -112,7 +122,10 @@ class HomeScreen extends StatelessWidget {
     final count = recentTracks.length + 2;
     return LayoutBuilder(builder: (context, constraints) {
       const spacing = 10.0;
-      final tile = (constraints.maxWidth - spacing * 2) / 3;
+      final ui = FlowLyUi.style.value;
+      final columns = ui.recentColumns;
+      final tile =
+          (constraints.maxWidth - spacing * (columns - 1)) / columns - .01;
       Offset? tapPosition;
       return Wrap(
         spacing: spacing,
@@ -125,8 +138,8 @@ class HomeScreen extends StatelessWidget {
                 aspectRatio: 1.06,
                 child: PressScale(
                   builder: (onHighlightChanged) => Material(
-                  color: const Color(0xFF17191D),
-                  borderRadius: BorderRadius.circular(14),
+                  color: ui.surface,
+                  borderRadius: BorderRadius.circular(ui.tileRadius),
                   clipBehavior: Clip.antiAlias,
                   child: InkWell(
                     onHighlightChanged: onHighlightChanged,
@@ -149,7 +162,7 @@ class HomeScreen extends StatelessWidget {
                                 MediaQuery.sizeOf(context).height / 2,
                               ),
                           backButtonKey: backButtonKey,
-                          backgroundColor: const Color(0xFF08090B),
+                          backgroundColor: FlowLyUi.background,
                         );
                       } else {
                         PlayerController.instance.playTrack(recentTracks[i - 2]);
@@ -244,10 +257,10 @@ class HomeScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Text(
-            'Популярное',
+            _title('popular', 'Популярное'),
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
           ),
         ),
@@ -339,10 +352,10 @@ class HomeScreen extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Text(
-            'Для тебя',
+            _title('mix', 'Для тебя'),
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
           ),
         ),
@@ -409,7 +422,7 @@ class HomeScreen extends StatelessWidget {
       children: [
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: _sectionTitle('Недавно прослушано'),
+          child: _sectionTitle(_title('history', 'Недавно прослушано')),
         ),
         const SizedBox(height: 12),
         SizedBox(

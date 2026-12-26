@@ -1,3 +1,4 @@
+import '../../core/theme/flowly_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/data/deezer/deezer_service.dart';
@@ -120,9 +121,9 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _player,
     builder: (context, _) => Scaffold(
-      backgroundColor: const Color(0xFF08090B),
+      backgroundColor: FlowLyUi.background,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF08090B),
+        backgroundColor: FlowLyUi.background,
         surfaceTintColor: Colors.transparent,
         title: const Text('Исполнитель'),
       ),

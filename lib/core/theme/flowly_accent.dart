@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'flowly_ui.dart';
+
 /// Shared app-wide accent color. White is the default; the profile editor
 /// lets the user choose another preset and the selection persists locally.
 class FlowLyAccent {
@@ -11,7 +13,7 @@ class FlowLyAccent {
   static final ValueNotifier<Color> listenable =
       ValueNotifier<Color>(defaultColor);
 
-  static Color get color => listenable.value;
+  static Color get color => FlowLyUi.style.value.accent ?? listenable.value;
 
   static Future<void> initialize() async {
     try {

@@ -1,3 +1,4 @@
+import '../../core/theme/flowly_ui.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
@@ -60,9 +61,9 @@ class PopularTracksScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        backgroundColor: const Color(0xFF08090B),
+        backgroundColor: FlowLyUi.background,
         appBar: AppBar(
-          backgroundColor: const Color(0xFF08090B),
+          backgroundColor: FlowLyUi.background,
           surfaceTintColor: Colors.transparent,
           title: const Text('Топ треков'),
         ),

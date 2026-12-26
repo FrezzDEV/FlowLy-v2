@@ -1,3 +1,5 @@
+import '../plugins/plugins_screen.dart';
+import '../../core/theme/flowly_ui.dart';
 import 'dart:async';
 
 import '../profile/profile_screen.dart';
@@ -21,7 +23,7 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  static const _background = Color(0xFF08090B);
+  static Color get _background => FlowLyUi.background;
   static const _tagLabels = <String, String>{
     'ai': 'ИИ-треки',
     'hardstyle': 'Hardstyle',
@@ -228,6 +230,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               subtitle: 'Жанры, исполнители и время прослушивания',
               onTap: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
+              ),
+            ),
+            _SettingsRow(
+              icon: Icons.extension_rounded,
+              title: 'Плагины',
+              subtitle: 'Изменить внешний вид и создать свой плагин',
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const PluginsScreen()),
               ),
             ),
             const _SettingsRow(icon: Icons.palette_outlined, title: 'Внешний вид', subtitle: 'Настройки оформления FlowLy'),

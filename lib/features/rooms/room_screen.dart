@@ -1,3 +1,4 @@
+import '../../core/theme/flowly_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -56,10 +57,10 @@ class _RoomScreenState extends State<RoomScreen> {
   Widget build(BuildContext context) {
     final rooms = RoomService.instance;
     return Scaffold(
-      backgroundColor: const Color(0xFF08090B),
+      backgroundColor: FlowLyUi.background,
       appBar: AppBar(
         title: const Text('Слушать вместе'),
-        backgroundColor: const Color(0xFF08090B),
+        backgroundColor: FlowLyUi.background,
         surfaceTintColor: Colors.transparent,
       ),
       body: ListenableBuilder(

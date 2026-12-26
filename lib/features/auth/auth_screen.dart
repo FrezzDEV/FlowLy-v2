@@ -1,3 +1,4 @@
+import '../../core/theme/flowly_ui.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -182,10 +183,10 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget build(BuildContext context) {
     final auth = FlowLyFirebase.auth;
     return Scaffold(
-      backgroundColor: const Color(0xFF08090B),
+      backgroundColor: FlowLyUi.background,
       appBar: AppBar(
         title: const Text('Аккаунт FlowLy'),
-        backgroundColor: const Color(0xFF08090B),
+        backgroundColor: FlowLyUi.background,
         surfaceTintColor: Colors.transparent,
       ),
       body: SafeArea(
