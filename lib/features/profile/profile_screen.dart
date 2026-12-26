@@ -1,4 +1,3 @@
-import '../../core/theme/flowly_ui.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/flowly_accent.dart';
@@ -31,10 +30,10 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final stats = ListeningStats.instance;
     return Scaffold(
-      backgroundColor: FlowLyUi.background,
+      backgroundColor: const Color(0xFF08090B),
       appBar: AppBar(
         title: const Text('Музыкальный профиль'),
-        backgroundColor: FlowLyUi.background,
+        backgroundColor: const Color(0xFF08090B),
         surfaceTintColor: Colors.transparent,
       ),
       body: FutureBuilder<void>(

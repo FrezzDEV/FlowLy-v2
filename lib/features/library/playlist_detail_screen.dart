@@ -1,4 +1,3 @@
-import '../../core/theme/flowly_ui.dart';
 import '../../core/ui/download_ring.dart';
 import '../../core/ui/library_gradients.dart';
 import 'dart:io';
@@ -48,7 +47,7 @@ class PlaylistDetailScreen extends StatelessWidget {
         final playlist = controller.playlistById(playlistId);
         if (playlist == null) {
           return Scaffold(
-            backgroundColor: FlowLyUi.background,
+            backgroundColor: const Color(0xFF08090B),
             appBar: AppBar(
               automaticallyImplyLeading: backButtonKey == null,
               leading: backButtonKey == null
@@ -94,7 +93,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                     : const Color(0xFF275F7D);
 
         return Scaffold(
-          backgroundColor: FlowLyUi.background,
+          backgroundColor: const Color(0xFF08090B),
           appBar: AppBar(
             automaticallyImplyLeading: backButtonKey == null,
             leading: backButtonKey == null
@@ -109,7 +108,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                   ),
             title: const RevealHeader(child: Text('Плейлист')),
             centerTitle: true,
-            backgroundColor: FlowLyUi.background,
+            backgroundColor: const Color(0xFF08090B),
             surfaceTintColor: Colors.transparent,
           ),
           body: SafeArea(
