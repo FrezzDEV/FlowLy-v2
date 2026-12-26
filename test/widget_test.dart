@@ -276,6 +276,22 @@ void main() {
     expect(find.text('Редактировать'), findsNothing);
   });
 
+  testWidgets('settings rows are grouped and open their own pages', (tester) async {
+    await tester.pumpWidget(const FlowLyApp());
+    await tester.tap(find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.byIcon(Icons.settings_outlined),
+    ));
+    await pumpUi(tester);
+
+    expect(find.text('Аккаунт FlowLy'), findsNothing);
+    expect(find.text('О приложении'), findsNothing); // Only at the bottom.
+
+    await tester.tap(find.text('Не рекомендовать'));
+    await pumpUi(tester);
+    expect(find.text('Phonk'), findsOneWidget);
+  });
+
   testWidgets('home favorites quick tile opens the playlist screen', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
     await tester.tap(find.text('Избранное').first);

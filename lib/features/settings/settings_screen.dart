@@ -44,6 +44,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final _api = FlowLyApiService.instance;
   final _player = PlayerController.instance;
   final Set<String> _excludedTags = {};
+  final _revision = ValueNotifier<int>(0);
   final List<String> _preferredArtists = [];
   bool _loading = true;
   bool _saving = false;
@@ -53,6 +54,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadPreferences();
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _revision.value++;
   }
 
   Future<void> _loadPreferences() async {
@@ -166,100 +173,222 @@ class _SettingsScreenState extends State<SettingsScreen> {
     unawaited(_savePreferences());
   }
 
+  void _push(Widget page) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
+  /// A sub-page that follows this screen's state: its content is built again
+  /// after every setState here.
+  void _openPage(String title, List<Widget> Function() children) => _push(
+        ValueListenableBuilder<int>(
+          valueListenable: _revision,
+          builder: (_, __, ___) => Scaffold(
+            backgroundColor: _background,
+            appBar: AppBar(backgroundColor: _background, title: Text(title)),
+            body: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+              children: children(),
+            ),
+          ),
+        ),
+      );
+
+  List<Widget> _recommendationSettings() => [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: const _SettingsIcon(Icons.person_search_rounded),
+          title: const Text('Любимые исполнители'),
+          subtitle: Text(
+            _preferredArtists.isEmpty
+                ? 'Выберите исполнителей для рекомендаций'
+                : _preferredArtists.join(', '),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: _chooseArtists,
+        ),
+        ..._syncState(),
+      ];
+
+  List<Widget> _exclusionSettings() => [
+        const Text(
+          'Отмеченное не попадёт в рекомендации.',
+          style: TextStyle(color: Color(0xFF9B9DA4)),
+        ),
+        const SizedBox(height: 12),
+        ExcludedTagChips(
+          labels: _tagLabels,
+          excluded: _excludedTags,
+          onChanged: _toggleTag,
+        ),
+        ..._syncState(),
+      ];
+
+  List<Widget> _syncState() => [
+        if (_loading) const LinearProgressIndicator(),
+        if (_loadError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _loadError!,
+              style: const TextStyle(color: Color(0xFF9B9DA4), fontSize: 13),
+            ),
+          ),
+        if (_saving)
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: LinearProgressIndicator(),
+          ),
+      ];
+
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: _background,
         appBar: AppBar(
-          automaticallyImplyLeading: false,
-          title: const Text('Настройки', style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800)),
           backgroundColor: _background,
-          surfaceTintColor: Colors.transparent,
+          automaticallyImplyLeading: false,
+          title: const Text(
+            'Настройки',
+            style: TextStyle(fontSize: 25, fontWeight: FontWeight.w800),
+          ),
         ),
         body: ListView(
           key: const ValueKey('settings-list'),
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
           children: [
             const _SettingsSectionTitle('Аккаунт'),
-            const SizedBox(height: 8),
-            _SettingsRow(
-              icon: Icons.account_circle_outlined,
-              title: 'Аккаунт FlowLy',
-              subtitle: 'Регистрация, вход и восстановление пароля',
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AuthScreen())),
-            ),
-            const SizedBox(height: 24),
-            const _SettingsSectionTitle('Рекомендации'),
-            const SizedBox(height: 6),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: _icon(Icons.person_search_rounded),
-              title: const Text('Любимые исполнители', style: TextStyle(fontWeight: FontWeight.w600)),
-              subtitle: Text(
-                _preferredArtists.isEmpty ? 'Выбери артистов для настройки музыкального вкуса' : _preferredArtists.join(', '),
-                maxLines: 2, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Color(0xFF9B9DA4)),
+            _SettingsGroup([
+              _SettingsRow(
+                icon: Icons.person_outline_rounded,
+                title: 'Аккаунт',
+                subtitle: 'Регистрация, вход и восстановление пароля',
+                onTap: () => _push(const AuthScreen()),
               ),
-              trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFF8E8E8E)),
-              onTap: _chooseArtists,
-            ),
-            const SizedBox(height: 12),
-            const Text('Не рекомендовать', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 4),
-            const Text('Отмеченное не попадёт в рекомендации.', style: TextStyle(color: Color(0xFF92949B), fontSize: 13)),
-            const SizedBox(height: 10),
-            if (_loading)
-              const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
-            else ...[
-              if (_loadError != null)
-                Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(_loadError!, style: const TextStyle(color: Colors.orangeAccent, fontSize: 12))),
-              ExcludedTagChips(
-                labels: _tagLabels,
-                excluded: _excludedTags,
-                onChanged: _toggleTag,
+              _SettingsRow(
+                icon: Icons.star_outline_rounded,
+                title: 'Рекомендации',
+                subtitle: 'Любимые исполнители',
+                onTap: () => _openPage('Рекомендации', _recommendationSettings),
               ),
-            ],
-            if (_saving) const LinearProgressIndicator(minHeight: 2, color: Colors.white54),
-            const SizedBox(height: 24),
+              _SettingsRow(
+                icon: Icons.block_rounded,
+                title: 'Не рекомендовать',
+                subtitle: 'Отмеченное не попадёт в рекомендации',
+                onTap: () => _openPage('Не рекомендовать', _exclusionSettings),
+              ),
+              _SettingsRow(
+                icon: Icons.insights_rounded,
+                title: 'Музыкальный профиль',
+                subtitle: 'Статистика и любимое',
+                onTap: () => _push(const ProfileScreen()),
+              ),
+            ]),
+            const _SettingsSectionTitle('Плеер'),
+            _SettingsGroup([
+              _SettingsRow(
+                icon: Icons.music_note_rounded,
+                title: 'Воспроизведение',
+                subtitle: 'Качество звука, мобильный трафик, плавный переход',
+                onTap: () => _openPage(
+                    'Воспроизведение', () => const [PlaybackSection()]),
+              ),
+              _SettingsRow(
+                icon: Icons.download_rounded,
+                title: 'Офлайн',
+                subtitle: 'Загрузка музыки и управление',
+                onTap: () =>
+                    _openPage('Офлайн', () => const [OfflineSection()]),
+              ),
+            ]),
             const _SettingsSectionTitle('Приложение'),
-            const SizedBox(height: 8),
-            _SettingsRow(
-              icon: Icons.insights_rounded,
-              title: 'Музыкальный профиль',
-              subtitle: 'Жанры, исполнители и время прослушивания',
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ProfileScreen()),
+            _SettingsGroup([
+              _SettingsRow(
+                icon: Icons.notifications_none_rounded,
+                title: 'Уведомления',
+                subtitle: 'Настройка уведомлений FlowLy',
+                onTap: () => _openPage(
+                  'Уведомления',
+                  () => const [
+                    Text('Настройка появится после подключения сервера'),
+                  ],
+                ),
               ),
-            ),
-            const _SettingsRow(icon: Icons.palette_outlined, title: 'Внешний вид', subtitle: 'Настройки оформления FlowLy'),
-            const _SettingsRow(icon: Icons.language_rounded, title: 'Язык', subtitle: 'Русский'),
-            const SizedBox(height: 24),
-            const _SettingsSectionTitle('Воспроизведение'),
-            const SizedBox(height: 8),
-            const PlaybackSection(),
-            const SizedBox(height: 24),
-            const _SettingsSectionTitle('Офлайн'),
-            const SizedBox(height: 8),
-            const OfflineSection(),
-            const SizedBox(height: 24),
-            const _SettingsSectionTitle('Резервная копия'),
-            const SizedBox(height: 8),
-            BackupSection(onRestored: _applyRestored),
-            const SizedBox(height: 24),
-            const _SettingsSectionTitle('Уведомления'),
-            const SizedBox(height: 8),
-            const _SettingsRow(icon: Icons.notifications_none_rounded, title: 'Уведомления', subtitle: 'Настройка появится после подключения сервера'),
-            const SizedBox(height: 24),
+              const _SettingsRow(
+                icon: Icons.palette_outlined,
+                title: 'Внешний вид',
+                subtitle: 'Тема оформления приложения',
+              ),
+              const _SettingsRow(
+                icon: Icons.language_rounded,
+                title: 'Язык',
+                subtitle: 'Русский',
+              ),
+              _SettingsRow(
+                icon: Icons.backup_outlined,
+                title: 'Резервная копия',
+                subtitle: 'Сохранение и восстановление библиотеки',
+                onTap: () => _openPage('Резервная копия',
+                    () => [BackupSection(onRestored: _applyRestored)]),
+              ),
+            ]),
             const _SettingsSectionTitle('Информация'),
-            const SizedBox(height: 8),
-            const _SettingsRow(icon: Icons.info_outline_rounded, title: 'О приложении', subtitle: 'FlowLy · 0.1.0'),
+            _SettingsGroup([
+              _SettingsRow(
+                icon: Icons.info_outline_rounded,
+                title: 'О приложении',
+                subtitle: 'Версия и информация о приложении',
+                onTap: () => _openPage(
+                  'О приложении',
+                  () => const [Text('FlowLy · 0.1.0')],
+                ),
+              ),
+            ]),
           ],
         ),
       );
+}
 
-  Widget _icon(IconData icon) => Container(
-        width: 42, height: 42, alignment: Alignment.center,
-        decoration: BoxDecoration(color: const Color(0xFF1A1C21), borderRadius: BorderRadius.circular(13)),
+class _SettingsIcon extends StatelessWidget {
+  const _SettingsIcon(this.icon);
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: 42,
+        height: 42,
+        alignment: Alignment.center,
+        decoration: const BoxDecoration(
+          color: Color(0xFF23252B),
+          shape: BoxShape.circle,
+        ),
         child: Icon(icon, size: 21, color: Colors.white70),
+      );
+}
+
+/// Rows of one section on a shared rounded card, divided by thin lines.
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup(this.rows);
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: const Color(0xFF141519),
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          children: [
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0)
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  indent: 70,
+                  color: Color(0xFF24262C),
+                ),
+              rows[i],
+            ],
+          ],
+        ),
       );
 }
 
@@ -394,28 +523,43 @@ class _ArtistPickerState extends State<_ArtistPicker> {
 class _SettingsSectionTitle extends StatelessWidget {
   const _SettingsSectionTitle(this.title);
   final String title;
+
   @override
-  Widget build(BuildContext context) => Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700));
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(4, 18, 4, 10),
+        child: Text(
+          title,
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+        ),
+      );
 }
 
 class _SettingsRow extends StatelessWidget {
-  const _SettingsRow({required this.icon, required this.title, required this.subtitle, this.onTap});
+  const _SettingsRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    this.onTap,
+  });
+
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) => ListTile(
         onTap: onTap,
-        trailing: onTap == null ? null : const Icon(Icons.chevron_right_rounded, color: Color(0xFF8E8E8E)),
-        contentPadding: EdgeInsets.zero,
-        leading: Container(
-          width: 42, height: 42, alignment: Alignment.center,
-          decoration: BoxDecoration(color: const Color(0xFF1A1C21), borderRadius: BorderRadius.circular(13)),
-          child: Icon(icon, size: 21, color: Colors.white70),
-        ),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        leading: _SettingsIcon(icon),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(subtitle, style: const TextStyle(color: Color(0xFF9B9DA4)),
+        subtitle: Text(
+          subtitle,
+          style: const TextStyle(color: Color(0xFF9B9DA4), fontSize: 13),
         ),
+        trailing: onTap == null
+            ? null
+            : const Icon(Icons.chevron_right_rounded, color: Color(0xFF8E8E8E)),
       );
 }
