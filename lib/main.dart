@@ -5,6 +5,7 @@ import 'core/firebase/flowly_firebase.dart';
 import 'core/theme/flowly_accent.dart';
 import 'features/player/flowly_audio_handler.dart';
 import 'features/player/player_controller.dart';
+import 'features/settings/artist_onboarding.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -14,5 +15,5 @@ Future<void> main() async {
   await PlayerController.instance.initialize();
   await initFlowLyAudioService();
 
-  runApp(const FlowLyApp());
+  runApp(FlowLyApp(askForArtists: await needsArtistOnboarding()));
 }

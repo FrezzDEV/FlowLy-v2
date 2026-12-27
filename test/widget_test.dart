@@ -251,6 +251,15 @@ void main() {
       ),
       findsOneWidget,
     );
+    // The category chips stay visible offline, so this row is further down.
+    await tester.scrollUntilVisible(
+      find.text('Внешний вид'),
+      240,
+      scrollable: find.descendant(
+        of: find.byType(SettingsScreen),
+        matching: find.byType(Scrollable),
+      ).first,
+    );
     expect(find.text('Внешний вид'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Язык'),
@@ -267,6 +276,22 @@ void main() {
     expect(find.text('Редактировать'), findsNothing);
   });
 
+  testWidgets('settings rows are grouped and open their own pages', (tester) async {
+    await tester.pumpWidget(const FlowLyApp());
+    await tester.tap(find.descendant(
+      of: find.byType(NavigationBar),
+      matching: find.byIcon(Icons.settings_outlined),
+    ));
+    await pumpUi(tester);
+
+    expect(find.text('Аккаунт FlowLy'), findsNothing);
+    expect(find.text('О приложении'), findsNothing); // Only at the bottom.
+
+    await tester.tap(find.text('Не рекомендовать'));
+    await pumpUi(tester);
+    expect(find.text('Phonk'), findsOneWidget);
+  });
+
   testWidgets('home favorites quick tile opens the playlist screen', (tester) async {
     await tester.pumpWidget(const FlowLyApp());
     await tester.tap(find.text('Избранное').first);
@@ -274,6 +299,17 @@ void main() {
 
     expect(find.byType(PlaylistDetailScreen), findsOneWidget);
     expect(find.text('Твои любимые треки'), findsOneWidget);
+  });
+
+  testWidgets('system back closes the opened screen, not the app', (tester) async {
+    await tester.pumpWidget(const FlowLyApp());
+    await tester.tap(find.text('Избранное').first);
+    await pumpUi(tester);
+    expect(find.byType(PlaylistDetailScreen), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await pumpUi(tester);
+    expect(find.byType(PlaylistDetailScreen), findsNothing);
   });
 
   testWidgets('track without a Deezer preview does not fake playback', (tester) async {

@@ -1,15 +1,31 @@
-import 'dart:ui' as ui;
 import 'dart:ui' show lerpDouble;
 import 'package:flutter/material.dart';
+import '../../core/data/metadata/track_metadata.dart';
 import 'animated_music_player.dart' show AlbumCover;
 import 'big_player_content.dart';
 import 'lyrics_overlay.dart';
 import 'vertical_track_label.dart';
 import 'player_controller.dart';
+import 'track_backdrop.dart';
 import '../library/playlist_sheets.dart';
+import '../../core/settings/playback_settings.dart';
 
 final GlobalKey<DraggableViewState> draggablePlayerKey =
     GlobalKey<DraggableViewState>();
+
+const double miniPlayerHeight = 56;
+
+/// How far the big player is pulled out (0 to 1). The bottom bar leaves the
+/// screen by the same amount.
+final ValueNotifier<double> playerExpansion = ValueNotifier<double>(0);
+
+/// What a sideways swipe on the mini player does: 1 for the next track, -1 for
+/// the previous one, 0 when it was too short and slow.
+int miniSwipeStep(double distance, double velocity) {
+  if (velocity.abs() > 400) return velocity < 0 ? 1 : -1;
+  if (distance.abs() > 72) return distance < 0 ? 1 : -1;
+  return 0;
+}
 
 /// Один виджет-карточка: мини-плеер и полный плеер — это одно и то же,
 /// все размеры/позиции считаются из одного progress (0 = мини, 1 = полный).
@@ -21,7 +37,7 @@ class DraggableView extends StatefulWidget {
   });
 
   final ValueChanged<bool>? onOpenStateChanged;
-  final VoidCallback? onOpenArtist;
+  final ValueChanged<ArtistCredit>? onOpenArtist;
 
   @override
   State<DraggableView> createState() => DraggableViewState();
@@ -29,7 +45,7 @@ class DraggableView extends StatefulWidget {
 
 class DraggableViewState extends State<DraggableView>
     with TickerProviderStateMixin {
-  static const double _miniHeight = 56;
+  static const double _miniHeight = miniPlayerHeight;
   static const double _miniMargin = 0;
   static const double _miniRadius = 12;
   static const double _navBarHeight = 54; // высота NavigationBar в app.dart
@@ -45,7 +61,9 @@ class DraggableViewState extends State<DraggableView>
   @override
   void initState() {
     super.initState();
+    playerExpansion.value = 0;
     _progress = AnimationController(vsync: this, value: 0);
+    _progress.addListener(() => playerExpansion.value = _progress.value);
     _lyricsProgress = AnimationController(vsync: this, duration: _transitionDuration);
   }
 
@@ -53,6 +71,7 @@ class DraggableViewState extends State<DraggableView>
   void dispose() {
     _progress.dispose();
     _lyricsProgress.dispose();
+    _swipe.dispose();
     super.dispose();
   }
 
@@ -94,6 +113,19 @@ class DraggableViewState extends State<DraggableView>
     } finally {
       _transitionLocked = false;
     }
+  }
+
+  /// Android Back: true when the lyrics or the big player took it.
+  bool handleSystemBack() {
+    if (_lyricsProgress.value > 0.01) {
+      closeLyrics();
+      return true;
+    }
+    if (_progress.value > 0.01) {
+      close();
+      return true;
+    }
+    return false;
   }
 
   Future<void> openLyrics() async {
@@ -167,6 +199,19 @@ class DraggableViewState extends State<DraggableView>
     }
   }
 
+  /// How far the finger has pulled the mini player's title sideways.
+  final ValueNotifier<double> _swipe = ValueNotifier<double>(0);
+
+  void _onSwipeUpdate(DragUpdateDetails details) =>
+      _swipe.value += details.primaryDelta ?? 0;
+
+  void _onSwipeEnd(DragEndDetails details) {
+    final step = miniSwipeStep(_swipe.value, details.primaryVelocity ?? 0);
+    _swipe.value = 0;
+    if (step > 0) _player.next();
+    if (step < 0) _player.previous(restart: false);
+  }
+
   double _remap(double value, double start, double end) =>
       ((value - start) / (end - start)).clamp(0.0, 1.0).toDouble();
 
@@ -190,7 +235,9 @@ class DraggableViewState extends State<DraggableView>
         decorationColor: Colors.transparent,
       ),
       child: AnimatedBuilder(
-        animation: Listenable.merge([_progress, _lyricsProgress, _player]),
+        animation: Listenable.merge(
+          [_progress, _lyricsProgress, _player, PlaybackSettings.instance],
+        ),
       builder: (context, _) {
         final track = _player.currentTrack;
         if (track.title.isEmpty) return const SizedBox.shrink();
@@ -211,10 +258,7 @@ class DraggableViewState extends State<DraggableView>
             lerpDouble(_navBarHeight + safeBottom, 0, t)!;
         final radius = lerpDouble(_miniRadius, 0, t)!;
 
-        final playerBackground = Color.alphaBlend(
-          track.color.withValues(alpha: .35),
-          const Color(0xFF191919),
-        );
+        final playerBackground = trackBackdropColor(track);
         final miniOpacity = 1 - _remap(t, 0, 0.3);
         final expandedOpacity = _remap(t, 0.5, 1);
 
@@ -232,6 +276,9 @@ class DraggableViewState extends State<DraggableView>
               },
               onVerticalDragUpdate: lyricsT > 0.01 ? null : _onDragUpdate,
               onVerticalDragEnd: lyricsT > 0.01 ? null : _onDragEnd,
+              onHorizontalDragUpdate: t > 0.01 ? null : _onSwipeUpdate,
+              onHorizontalDragEnd: t > 0.01 ? null : _onSwipeEnd,
+              onHorizontalDragCancel: t > 0.01 ? null : () => _swipe.value = 0,
               child: Container(
                 width: cardWidth,
                 height: cardHeight,
@@ -243,33 +290,14 @@ class DraggableViewState extends State<DraggableView>
               child: Stack(
                 children: [
                   Positioned.fill(
-                    child: IgnorePointer(
-                      child: Opacity(
-                        opacity: expandedOpacity * .30,
-                        child: ImageFiltered(
-                          imageFilter: ui.ImageFilter.blur(sigmaX: 54, sigmaY: 54),
-                          child: SizedBox.expand(
-                            child: FittedBox(
-                              fit: BoxFit.cover,
-                              child: SizedBox(
-                                width: size.height,
-                                height: size.height,
-                                child: AlbumCover(track: track, size: size.height),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
+                    child: PlaybackSettings.instance.barFill
+                        // One picture runs from the player into the bar.
+                        ? TrackBackdrop(
+                            track: track,
+                            spanHeight: cardHeight + bottomMargin,
+                          )
+                        : TrackBackdrop(track: track),
                   ),
-                  if (expandedOpacity > 0)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: ColoredBox(
-                          color: Colors.black.withValues(alpha: .34 * expandedOpacity),
-                        ),
-                      ),
-                    ),
                   if (lyricsT > 0)
                     Positioned.fill(
                       child: IgnorePointer(
@@ -294,7 +322,7 @@ class DraggableViewState extends State<DraggableView>
                   ),
                   Positioned(
                     left: 56,
-                    right: 100,
+                    right: 144,
                     top: 0,
                     height: _miniHeight,
                     child: Opacity(
@@ -304,7 +332,14 @@ class DraggableViewState extends State<DraggableView>
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
                           onTap: open,
-                          child: Column(
+                          child: ValueListenableBuilder<double>(
+                            valueListenable: _swipe,
+                            builder: (context, offset, child) =>
+                                Transform.translate(
+                              offset: Offset(offset.clamp(-80.0, 80.0), 0),
+                              child: child,
+                            ),
+                            child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
@@ -320,19 +355,41 @@ class DraggableViewState extends State<DraggableView>
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              VerticalTrackLabel(
-                                key: const ValueKey('mini-artist-label'),
-                                text: track.artist,
-                                trackKey: '${track.title}|${track.artist}',
-                                height: 17,
-                                duration: const Duration(milliseconds: 210),
-                                style: const TextStyle(
-                                  color: Colors.white70,
-                                  fontSize: 12,
+                              ListenableBuilder(
+                                listenable: TrackMetadataService.instance,
+                                builder: (context, _) => VerticalTrackLabel(
+                                  key: const ValueKey('mini-artist-label'),
+                                  text: TrackMetadataService.instance
+                                      .artistLine(track),
+                                  trackKey: '${track.title}|${track.artist}',
+                                  height: 17,
+                                  duration: const Duration(milliseconds: 210),
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w400,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 92,
+                    top: 0,
+                    height: _miniHeight,
+                    child: Opacity(
+                      opacity: miniOpacity,
+                      child: IgnorePointer(
+                        ignoring: t > 0.3,
+                        child: _ActionButton(
+                          key: const ValueKey('mini-previous'),
+                          icon: Icons.skip_previous_rounded,
+                          onTap: _player.previous,
                         ),
                       ),
                     ),
@@ -390,7 +447,8 @@ class DraggableViewState extends State<DraggableView>
                                 child: BigPlayerContent(
                                   player: _player, active: t > .5,
                                   onOpenLyrics: openLyrics,
-                                  onOpenArtist: () => widget.onOpenArtist?.call(),
+                                  onOpenArtist: (credit) =>
+                                      widget.onOpenArtist?.call(credit),
                                 ),
                               ),
                             ),
@@ -500,6 +558,7 @@ class DraggableViewState extends State<DraggableView>
 
 class _ActionButton extends StatelessWidget {
   const _ActionButton({
+    super.key,
     required this.icon,
     required this.onTap,
     this.size = 44,

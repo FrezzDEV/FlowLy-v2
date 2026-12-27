@@ -1,11 +1,18 @@
+import '../../core/data/metadata/ai_labels.dart';
+import '../../core/ui/download_ring.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../core/data/api/flowly_api_service.dart';
+import '../../core/data/metadata/track_metadata.dart';
+import '../../core/ui/flowly_sheet.dart';
+import 'artist_tap.dart';
+import 'sleep_timer_sheet.dart';
 import 'player_controller.dart';
 import 'vertical_track_label.dart';
 
@@ -39,7 +46,7 @@ class BigPlayerContent extends StatefulWidget {
   final PlayerController player;
   final bool active;
   final VoidCallback onOpenLyrics;
-  final VoidCallback onOpenArtist;
+  final ValueChanged<ArtistCredit> onOpenArtist;
 
   @override
   State<BigPlayerContent> createState() => _BigPlayerContentState();
@@ -71,6 +78,40 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   bool _reduceMotion = false;
 
   PlayerController get _player => widget.player;
+  Widget _artistLine(BuildContext context) {
+    const style = TextStyle(
+      color: Colors.white70,
+      fontSize: 16,
+      fontWeight: FontWeight.w400,
+    );
+    final metadata = TrackMetadataService.instance;
+    final track = _track.playerTrack;
+    final text = metadata.artistLine(track);
+    return GestureDetector(
+      key: const ValueKey('big-player-artist'),
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (details) {
+        final credits = metadata.creditsFor(track);
+        final index = artistIndexAt(
+          names: [for (final credit in credits) credit.name],
+          dx: details.localPosition.dx,
+          style: DefaultTextStyle.of(context).style.merge(style),
+          textScaler: MediaQuery.textScalerOf(context),
+        );
+        widget.onOpenArtist(credits[index]);
+      },
+      child: VerticalTrackLabel(
+        text: text,
+        trackKey: _track.id,
+        height: 24,
+        duration: _reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 210),
+        style: style,
+      ),
+    );
+  }
+
   double get _durationSeconds =>
       math.max(1.0, _player.currentPlaybackDuration.inMilliseconds / 1000.0);
 
@@ -122,11 +163,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
 
     _player.addListener(_handlePlayerChanged);
     _player.setExternalPlaybackClock(widget.active);
-    _downloaded.addAll(
-      _player.playlistById(PlayerController.downloadsPlaylistId)
-              ?.tracks.map((item) => item.deezerId?.toString() ?? '${item.title}|${item.artist}') ??
-          const <String>[],
-    );
+    _downloaded.addAll(_player.savedTracks.map(
+      (item) => item.deezerId?.toString() ?? '${item.title}|${item.artist}',
+    ));
     for (final item in _player
             .playlistById(PlayerController.favoritesPlaylistId)
             ?.tracks ??
@@ -242,12 +281,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   }
 
   bool _syncDownloadsFromLibrary() {
-    final fromLibrary = _player
-            .playlistById(PlayerController.downloadsPlaylistId)
-            ?.tracks
-             .map((item) => item.deezerId?.toString() ?? '${item.title}|${item.artist}')
-            .toSet() ??
-        <String>{};
+    final fromLibrary = _player.savedTracks
+        .map((item) => item.deezerId?.toString() ?? '${item.title}|${item.artist}')
+        .toSet();
     final before = Set<String>.from(_downloaded);
     _downloaded.addAll(fromLibrary);
     _downloaded.removeWhere(
@@ -394,10 +430,7 @@ class _BigPlayerContentState extends State<BigPlayerContent>
         );
         if (ok != true || !mounted) return;
         _downloaded.remove(target.id);
-        await _player.removeTrackFromPlaylist(
-          PlayerController.downloadsPlaylistId,
-          target.playerTrack,
-        );
+        await _player.removeDownload(target.playerTrack);
         if (!mounted) return;
         if (_track.id == target.id) {
           setState(() => _dl = DlState.deleting);
@@ -433,29 +466,21 @@ class _BigPlayerContentState extends State<BigPlayerContent>
   Future<void> _reportCurrentTrackAsAi() async {
     final deezerId = _track.playerTrack.deezerId;
     if (deezerId == null) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: const Color(0xFF202329),
-        title: const Text('Пожаловаться на ИИ-трек'),
-        content: const Text(
-          'Отправить команде FlowLy жалобу на возможную ИИ-генерацию этого трека?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Отмена'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Отправить'),
-          ),
-        ],
+    final confirmed = await showFlowLySheet<bool>(
+      context,
+      (sheetContext) => FlowLySheet(
+        title: 'Пожаловаться на ИИ-трек',
+        subtitle:
+            'Отправить команде FlowLy жалобу на возможную ИИ-генерацию этого трека?',
+        actionLabel: 'Отправить',
+        onAction: () => Navigator.pop(sheetContext, true),
+        children: const [],
       ),
     );
     if (confirmed != true || !mounted) return;
     try {
       await FlowLyApiService.instance.reportAiTrack(deezerId);
+      await AiLabels.instance.markReported(deezerId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Жалоба отправлена')),
@@ -552,16 +577,22 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                   ),
                   const SizedBox(height: 12),
                   Expanded(
-                    child: ListView.separated(
+                    child: ReorderableListView.builder(
+                      buildDefaultDragHandles: false,
                       padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
                       itemCount: visibleTracks.length,
-                      separatorBuilder: (_, __) =>
-                          const Divider(height: 1, color: Colors.white10),
+                      onReorder: _player.moveInQueue,
                       itemBuilder: (context, index) {
                         final track = visibleTracks[index];
                         final isCurrent = index == currentIndex ||
                             (currentIndex < 0 && index == 0);
-                        return ListTile(
+                        // Only what is still to play can be moved or removed.
+                        final canEdit = !isCurrent && index > currentIndex;
+                        final key = ValueKey(
+                          'queue:${track.deezerId ?? track.videoId}:'
+                          '${track.title}:${track.artist}',
+                        );
+                        final row = ListTile(
                           contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                           leading: ClipRRect(
                             borderRadius: BorderRadius.circular(6),
@@ -605,9 +636,26 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                           ),
                           trailing: isCurrent
                               ? _NowPlayingBars(isPlaying: _player.isPlaying)
-                              : Text(
-                                  _formatSeconds(track.playbackDuration.inSeconds.toDouble()),
-                                  style: const TextStyle(color: Colors.white38, fontSize: 11),
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      _formatSeconds(track.playbackDuration.inSeconds.toDouble()),
+                                      style: const TextStyle(color: Colors.white38, fontSize: 11),
+                                    ),
+                                    if (canEdit)
+                                      ReorderableDragStartListener(
+                                        index: index,
+                                        child: const SizedBox(
+                                          width: 40,
+                                          height: 44,
+                                          child: Icon(
+                                            Icons.drag_handle_rounded,
+                                            color: Colors.white54,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                           onTap: isCurrent
                               ? () => Navigator.of(sheetContext).pop()
@@ -615,6 +663,22 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                                   Navigator.of(sheetContext).pop();
                                   unawaited(_player.playQueuedTrack(track));
                                 },
+                        );
+                        if (!canEdit) return KeyedSubtree(key: key, child: row);
+                        return Dismissible(
+                          key: key,
+                          direction: DismissDirection.endToStart,
+                          background: Container(
+                            alignment: Alignment.centerRight,
+                            padding: const EdgeInsets.only(right: 22),
+                            color: Colors.red.withValues(alpha: .18),
+                            child: const Icon(
+                              Icons.delete_outline_rounded,
+                              color: Colors.redAccent,
+                            ),
+                          ),
+                          onDismissed: (_) => _player.removeFromQueue(track),
+                          child: row,
                         );
                       },
                     ),
@@ -678,22 +742,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                               fontWeight: FontWeight.w700,
                             ),
                           ),
-                          GestureDetector(
-                            key: const ValueKey('big-player-artist'),
-                            behavior: HitTestBehavior.opaque,
-                            onTap: widget.onOpenArtist,
-                            child: VerticalTrackLabel(
-                              text: _track.artist,
-                              trackKey: _track.id,
-                              height: 24,
-                              duration: _reduceMotion
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 210),
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 16,
-                              ),
-                            ),
+                          ListenableBuilder(
+                            listenable: TrackMetadataService.instance,
+                            builder: (context, _) => _artistLine(context),
                           ),
                           if (_player.playbackError != null)
                             Expanded(
@@ -723,22 +774,12 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                 width: 44,
                 height: 44,
                 child: Center(
-                  child: PopupMenuButton<String>(
+                  child: IconButton(
                     tooltip: 'Пожаловаться',
                     padding: EdgeInsets.zero,
                     iconSize: 22,
                     icon: const Icon(Icons.report_outlined, color: Colors.white70),
-                    color: const Color(0xFF24262B),
-                    onSelected: (value) {
-                      if (value == 'report_ai') unawaited(_reportCurrentTrackAsAi());
-                    },
-                    itemBuilder: (_) => [
-                      if (_track.playerTrack.deezerId != null)
-                        const PopupMenuItem(
-                          value: 'report_ai',
-                          child: Text('Пожаловаться: ИИ-трек'),
-                        ),
-                    ],
+                    onPressed: () => unawaited(_reportCurrentTrackAsAi()),
                   ),
                 ),
               ),
@@ -847,6 +888,9 @@ class _BigPlayerContentState extends State<BigPlayerContent>
               ),
               _DownloadAction(
                 state: _dl,
+                revision: _player.downloadRevision,
+                progress: () =>
+                    _player.downloadProgressOf(_track.playerTrack) ?? 0,
                 ink: ink,
                 ring: _ring,
                 arrowController: _arrowController,
@@ -863,6 +907,12 @@ class _BigPlayerContentState extends State<BigPlayerContent>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
+              IconButton(
+                tooltip: 'Перемешать',
+                onPressed: _player.toggleShuffle,
+                color: _player.isShuffled ? Colors.white : Colors.white60,
+                icon: const Icon(Icons.shuffle_rounded),
+              ),
               IconButton(
                 tooltip: switch (_player.repeatMode) {
                   PlaybackRepeatMode.off => 'Повтор выключен',
@@ -881,6 +931,12 @@ class _BigPlayerContentState extends State<BigPlayerContent>
                 behavior: HitTestBehavior.opaque,
                 onTap: widget.onOpenLyrics,
                 child: const _LyricsLetterButton(),
+              ),
+              IconButton(
+                tooltip: 'Таймер сна',
+                onPressed: () => unawaited(showSleepTimerSheet(context)),
+                color: _player.hasSleepTimer ? Colors.white : Colors.white60,
+                icon: const Icon(Icons.bedtime_outlined),
               ),
               IconButton(
                 tooltip: 'Очередь',
@@ -981,6 +1037,8 @@ class _LikeAction extends StatelessWidget {
 class _DownloadAction extends StatelessWidget {
   const _DownloadAction({
     required this.state,
+    required this.revision,
+    required this.progress,
     required this.ink,
     required this.ring,
     required this.arrowController,
@@ -991,6 +1049,8 @@ class _DownloadAction extends StatelessWidget {
   });
 
   final DlState state;
+  final ValueListenable<int> revision;
+  final double Function() progress;
   final Color ink;
   final AnimationController ring;
   final AnimationController arrowController;
@@ -1016,7 +1076,13 @@ class _DownloadAction extends StatelessWidget {
             width: 44,
             height: 44,
             child: Center(
-              child: AnimatedBuilder(
+              child: state == DlState.busy
+                  ? ValueListenableBuilder<int>(
+                      valueListenable: revision,
+                      builder: (context, _, __) =>
+                          DownloadRing(progress: progress(), color: ink),
+                    )
+                  : AnimatedBuilder(
                 animation: Listenable.merge([
                   ring,
                   arrowController,

@@ -5,8 +5,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../core/data/api/flowly_api_service.dart';
 import '../../core/data/deezer/deezer_service.dart';
 import '../player/player_controller.dart';
-
-enum _ArtistSection { tracks, albums, similar, about }
+import '../artist/popular_tracks.dart';
 
 class ArtistProfileScreen extends StatefulWidget {
   const ArtistProfileScreen({
@@ -27,7 +26,6 @@ class ArtistProfileScreen extends StatefulWidget {
 }
 
 class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
-  _ArtistSection _section = _ArtistSection.tracks;
   late Map<String, dynamic> _artist;
   List<DeezerTrackData> _tracks = const [];
   List<Map<String, dynamic>> _albums = const [];
@@ -85,6 +83,7 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
         _similar = values[3] as List<Map<String, dynamic>>;
         _loading = false;
       });
+      _syncFavoriteState();
     } catch (_) {
       if (!mounted) return;
       setState(() { _loading = false; _error = 'Не удалось загрузить профиль исполнителя.'; });
@@ -152,93 +151,70 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     await SharePlus.instance.share(ShareParams(text: '$_name — $link'));
   }
 
-  Widget _sectionButton(String label, _ArtistSection section) {
-    final selected = _section == section;
-    return InkWell(
-      onTap: () => setState(() => _section = section),
-      child: Padding(
-        padding: const EdgeInsets.only(right: 22, top: 14, bottom: 13),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label, style: TextStyle(
-              color: selected ? Colors.white : Colors.white54,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              fontSize: 13,
-            )),
-            const SizedBox(height: 8),
-            Container(height: 2, width: selected ? 24 : 0, color: Colors.white),
-          ],
+  Widget _heading(String text) => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 26, 20, 12),
+        child: Text(
+          text,
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
         ),
-      ),
-    );
-  }
+      );
 
-  Widget _trackRow(DeezerTrackData item) {
-    final track = _toPlayerTrack(item);
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      dense: true,
-      minLeadingWidth: 50,
-      leading: ClipRRect(
-        borderRadius: BorderRadius.circular(8),
-        child: item.albumCoverUrl.isEmpty
-            ? const SizedBox(width: 50, height: 50, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.music_note_rounded, color: Colors.white54)))
-            : CachedNetworkImage(imageUrl: item.albumCoverUrl, width: 50, height: 50, fit: BoxFit.cover, memCacheWidth: 150),
-      ),
-      title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-      subtitle: Text(item.artist, maxLines: 1, overflow: TextOverflow.ellipsis,
-          style: const TextStyle(color: Colors.white54, fontSize: 12)),
-      trailing: IconButton(
-        tooltip: 'Слушать трек',
-        onPressed: () => PlayerController.instance.playTrack(track),
-        icon: const Icon(Icons.play_arrow_rounded, color: Colors.white70),
-      ),
-      onTap: () => PlayerController.instance.playTrack(track),
-    );
-  }
-
-  Widget _albumGrid() {
+  Widget _albumRow() {
     if (_albums.isEmpty) return const _EmptySection(label: 'Альбомы не найдены');
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: _albums.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2, crossAxisSpacing: 14, mainAxisSpacing: 18,
-        childAspectRatio: 0.78,
+    return SizedBox(
+      height: 150 + 48 * _textScale,
+      child: ListView.separated(
+        key: const ValueKey('artist-albums'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        itemCount: _albums.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 14),
+        itemBuilder: (context, index) {
+          final album = _albums[index];
+          final cover = (album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? album['cover'] ?? '').toString();
+          final year = (album['release_date'] ?? '').toString().split('-').first;
+          const placeholder = ColoredBox(color: Color(0xFF252830), child: Icon(Icons.album_outlined));
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => widget.onOpenAlbum(album),
+            child: SizedBox(
+              width: 144,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(10),
+                    child: SizedBox.square(
+                      dimension: 144,
+                      child: cover.isEmpty
+                          ? placeholder
+                          : CachedNetworkImage(imageUrl: cover, fit: BoxFit.cover, memCacheWidth: 432),
+                    ),
+                  ),
+                  const SizedBox(height: 7),
+                  Text((album['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  Text(year.isEmpty ? 'Альбом' : year, maxLines: 1,
+                      style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                ],
+              ),
+            ),
+          );
+        },
       ),
-      itemBuilder: (context, index) {
-        final album = _albums[index];
-        final cover = (album['cover_xl'] ?? album['cover_big'] ?? album['cover_medium'] ?? album['cover'] ?? '').toString();
-        return GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => widget.onOpenAlbum(album),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(child: ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(width: double.infinity, child: cover.isEmpty
-                  ? const ColoredBox(color: Color(0xFF252830), child: Icon(Icons.album_outlined))
-                  : CachedNetworkImage(imageUrl: cover, fit: BoxFit.cover, memCacheWidth: 360)),
-            )),
-            const SizedBox(height: 7),
-            Text((album['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-            Text((album['release_date'] ?? 'Альбом').toString(), maxLines: 1,
-                style: const TextStyle(color: Colors.white54, fontSize: 11)),
-          ]),
-        );
-      },
     );
   }
+
+  double get _textScale =>
+      (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
 
   Widget _similarArtists() {
     if (_similar.isEmpty) return const _EmptySection(label: 'Похожие исполнители не найдены');
     return SizedBox(
-      height: 142,
+      height: 104 + 40 * _textScale,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
         itemCount: _similar.length,
         separatorBuilder: (_, __) => const SizedBox(width: 16),
         itemBuilder: (context, index) {
@@ -249,8 +225,8 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
             onTap: () => widget.onOpenArtist(item),
             child: SizedBox(width: 100, child: Column(children: [
               ClipOval(child: picture.isEmpty
-                  ? const SizedBox(width: 84, height: 84, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline)))
-                  : CachedNetworkImage(imageUrl: picture, width: 84, height: 84, fit: BoxFit.cover)),
+                  ? const SizedBox(width: 92, height: 92, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person_outline)))
+                  : CachedNetworkImage(imageUrl: picture, width: 92, height: 92, fit: BoxFit.cover)),
               const SizedBox(height: 8),
               Text((item['name'] ?? '').toString(), maxLines: 2, textAlign: TextAlign.center,
                   overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
@@ -261,138 +237,136 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
     );
   }
 
-  Widget _content() {
-    switch (_section) {
-      case _ArtistSection.tracks:
-        if (_tracks.isEmpty) return const _EmptySection(label: 'Популярные треки не найдены');
-        return Column(children: [
-          const Align(alignment: Alignment.centerLeft, child: Padding(
-            padding: EdgeInsets.only(bottom: 5),
-            child: Text('Популярные треки', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          )),
-          for (final track in _tracks) _trackRow(track),
-        ]);
-      case _ArtistSection.albums:
-        return _albumGrid();
-      case _ArtistSection.similar:
-        return _similarArtists();
-      case _ArtistSection.about:
-        final bio = (_artist['bio'] ?? _artist['description'] ?? '').toString().trim();
-        return Text(bio.isEmpty ? 'Информация об исполнителе пока недоступна.' : bio,
-            style: const TextStyle(color: Colors.white70, height: 1.55, fontSize: 14));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bannerUrl = (_artist['picture_xl'] ?? _artist['picture_big'] ?? _artist['picture_medium'] ?? '').toString();
-    return RefreshIndicator(
-      onRefresh: _loadProfile,
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 28),
+  Widget _header(BuildContext context) {
+    const background = Color(0xFF08090B);
+    final size = MediaQuery.sizeOf(context);
+    final top = MediaQuery.paddingOf(context).top;
+    final height = (size.width * 1.05).clamp(300.0, 460.0);
+    final roundButton = IconButton.styleFrom(
+      backgroundColor: Colors.black54,
+      foregroundColor: Colors.white,
+      fixedSize: const Size(48, 48),
+    );
+    return SizedBox(
+      height: height,
+      child: Stack(
+        fit: StackFit.expand,
         children: [
-          SizedBox(
-            height: 224,
-            child: Stack(clipBehavior: Clip.none, children: [
-              Positioned.fill(child: bannerUrl.isEmpty
-                  ? const ColoredBox(color: Color(0xFF24272D))
-                  : ColorFiltered(
-                      colorFilter: const ColorFilter.matrix(<double>[
-                        0.2126, 0.7152, 0.0722, 0, 0,
-                        0.2126, 0.7152, 0.0722, 0, 0,
-                        0.2126, 0.7152, 0.0722, 0, 0,
-                        0, 0, 0, 1, 0,
-                      ]),
-                      child: CachedNetworkImage(imageUrl: bannerUrl, fit: BoxFit.cover),
-                    )),
-              Positioned.fill(child: DecoratedBox(decoration: BoxDecoration(
-                gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                  colors: [Colors.black.withValues(alpha: 0.08), Colors.black.withValues(alpha: 0.78)]),
-              ))),
-              Positioned(left: 20, bottom: -42, child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: const BoxDecoration(color: Color(0xFF111318), shape: BoxShape.circle),
-                child: ClipOval(child: _picture.isEmpty
-                    ? const SizedBox(width: 82, height: 82, child: ColoredBox(color: Color(0xFF252830), child: Icon(Icons.person, size: 36)))
-                    : CachedNetworkImage(imageUrl: _picture, width: 82, height: 82, fit: BoxFit.cover)),
-              )),
-              Positioned(
-                left: 12,
-                top: 12,
-                child: IconButton(
-                  tooltip: 'Назад к поиску',
-                  onPressed: widget.onBack,
-                  style: IconButton.styleFrom(backgroundColor: Colors.black54, foregroundColor: Colors.white),
-                  icon: const Icon(Icons.arrow_back_rounded),
-                ),
+          if (_picture.isEmpty)
+            const ColoredBox(color: Color(0xFF24272D), child: Icon(Icons.person, size: 96, color: Colors.white38))
+          else
+            CachedNetworkImage(imageUrl: _picture, fit: BoxFit.cover, alignment: Alignment.topCenter),
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: [.45, 1],
+                colors: [Color(0x00000000), background],
               ),
-            ]),
+            ),
           ),
-          const SizedBox(height: 50),
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(children: [
-                Flexible(child: Text(_name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
-                if (_artist['verified'] == true) ...[
-                  const SizedBox(width: 6),
-                  const Icon(Icons.verified_rounded, color: Colors.lightBlueAccent, size: 18),
-                ],
-              ]),
-              const SizedBox(height: 4),
-              Text(_formatFans(_artist['nb_fan']), style: const TextStyle(color: Colors.white60, fontSize: 12)),
-              const SizedBox(height: 16),
-              Row(children: [
-                Expanded(child: SizedBox(height: 46, child: FilledButton(
-                  onPressed: _toggleFollowing,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: _following ? const Color(0xFF30343B) : Colors.white,
-                    foregroundColor: _following ? Colors.white : Colors.black,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                  ),
-                  child: Text(_following ? 'Вы подписаны' : 'Подписаться',
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                ))),
-                const SizedBox(width: 10),
-                SizedBox(width: 48, height: 46, child: OutlinedButton(
-                  onPressed: _shareArtist,
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white24),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                    padding: EdgeInsets.zero,
-                  ),
-                  child: const Icon(Icons.share_outlined, size: 19),
-                )),
-              ]),
-            ],
-          )),
-          const SizedBox(height: 12),
-          SingleChildScrollView(scrollDirection: Axis.horizontal, child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(children: [
-              _sectionButton('Треки', _ArtistSection.tracks),
-              _sectionButton('Альбомы', _ArtistSection.albums),
-              _sectionButton('Похожие исполнители', _ArtistSection.similar),
-              _sectionButton('Об исполнителе', _ArtistSection.about),
-            ]),
-          )),
-          const Divider(height: 1, color: Colors.white12),
-          Padding(padding: const EdgeInsets.fromLTRB(20, 18, 20, 8), child:
-            _loading
-              ? const Center(child: Padding(padding: EdgeInsets.all(30), child: CircularProgressIndicator()))
-              : _error != null
-                  ? Column(children: [
-                      Text(_error!, style: const TextStyle(color: Colors.white60)),
-                      TextButton(onPressed: _loadProfile, child: const Text('Повторить')),
-                    ])
-                  : _content(),
+          Positioned(
+            left: 14,
+            top: top + 12,
+            child: IconButton(
+              tooltip: 'Назад',
+              onPressed: widget.onBack,
+              style: roundButton,
+              icon: const Icon(Icons.arrow_back_rounded),
+            ),
+          ),
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 4,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Flexible(child: Text(_name, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w800))),
+                  if (_artist['verified'] == true) ...[
+                    const SizedBox(width: 8),
+                    const Icon(Icons.verified_rounded, color: Colors.white, size: 22),
+                  ],
+                ]),
+                const SizedBox(height: 4),
+                Text(_formatFans(_artist['nb_fan']), style: const TextStyle(color: Colors.white60, fontSize: 14)),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
+
+  Widget _actions() => Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+        child: Row(children: [
+          Expanded(child: SizedBox(height: 50, child: FilledButton(
+            onPressed: _toggleFollowing,
+            style: FilledButton.styleFrom(
+              backgroundColor: _following ? Colors.white : Colors.transparent,
+              foregroundColor: _following ? Colors.black : Colors.white,
+              side: _following ? null : const BorderSide(color: Colors.white54),
+              shape: const StadiumBorder(),
+            ),
+            child: Text(_following ? 'Вы подписаны' : 'Подписаться',
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+          ))),
+          const SizedBox(width: 14),
+          SizedBox(width: 50, height: 50, child: OutlinedButton(
+            onPressed: _shareArtist,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: Colors.white,
+              side: const BorderSide(color: Colors.white38),
+              shape: const CircleBorder(),
+              padding: EdgeInsets.zero,
+            ),
+            child: const Icon(Icons.share_outlined, size: 20),
+          )),
+        ]),
+      );
+
+  List<Widget> _sections() {
+    if (_loading) {
+      return const [Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator()))];
+    }
+    if (_error != null) {
+      return [
+        const SizedBox(height: 24),
+        Center(child: Text(_error!, style: const TextStyle(color: Colors.white60))),
+        Center(child: TextButton(onPressed: _loadProfile, child: const Text('Повторить'))),
+      ];
+    }
+    return [
+      if (_tracks.isEmpty)
+        const _EmptySection(label: 'Популярные треки не найдены')
+      else
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+          child: PopularTracks(tracks: _tracks.map(_toPlayerTrack).toList()),
+        ),
+      _heading('Альбомы'),
+      _albumRow(),
+      _heading('Похожие исполнители'),
+      _similarArtists(),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+        onRefresh: _loadProfile,
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 28),
+          children: [
+            _header(context),
+            _actions(),
+            ..._sections(),
+          ],
+        ),
+      );
 }
 
 class _EmptySection extends StatelessWidget {

@@ -445,6 +445,32 @@ class FlowLyApiService {
         .toList(growable: false);
   }
 
+  /// Catalog search through YouTube Music. Every result is cached by the API.
+  Future<List<Map<String, dynamic>>> searchTracks(
+    String query, {
+    int limit = 25,
+  }) async {
+    if (!isConfigured || query.trim().isEmpty) {
+      return const <Map<String, dynamic>>[];
+    }
+    final response = await http.get(_uri('/search', {
+      'q': query.trim(),
+      'limit': '$limit',
+      'provider': 'youtube',
+    })).timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('Track search HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic> || decoded['data'] is! List) {
+      throw const FlowLyApiException('Invalid track search response');
+    }
+    return (decoded['data'] as List)
+        .whereType<Map>()
+        .map((item) => Map<String, dynamic>.from(item))
+        .toList(growable: false);
+  }
+
   Future<Map<String, dynamic>> fetchTasteProfile() async {
     await initializeAnonymous();
     final response = await http.get(_uri('/me/taste-profile'), headers: _headers)
@@ -528,6 +554,54 @@ class FlowLyApiService {
         .map((item) => Map<String, dynamic>.from(item)).toList();
   }
 
+  /// A call to the listening rooms. Errors carry the HTTP status.
+  Future<Map<String, dynamic>> roomRequest(
+    String method,
+    String path, [
+    Map<String, Object?>? body,
+  ]) async {
+    if (!isConfigured) throw const FlowLyApiException('Room HTTP 404');
+    await initializeAnonymous();
+    final request = http.Request(method, _uri('/rooms$path'));
+    request.headers.addAll(_headers);
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    final client = http.Client();
+    try {
+      final response = await http.Response.fromStream(
+        await client.send(request).timeout(const Duration(seconds: 20)),
+      ).timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw FlowLyApiException('Room HTTP ${response.statusCode}');
+      }
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is! Map<String, dynamic>) {
+        throw const FlowLyApiException('Invalid room response');
+      }
+      return decoded;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Which of these tracks listeners have marked as AI-generated.
+  Future<List<int>> fetchAiFlags(List<int> ids) async {
+    final response = await http
+        .get(_uri('/tracks/ai-flags', {'ids': ids.join(',')}), headers: _headers)
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 200) {
+      throw FlowLyApiException('AI flags HTTP ${response.statusCode}');
+    }
+    final decoded = jsonDecode(response.body);
+    final found = decoded is Map ? decoded['ids'] : null;
+    return [
+      if (found is List)
+        for (final id in found.whereType<num>()) id.toInt(),
+    ];
+  }
+
   Future<void> reportAiTrack(int deezerId, {String reason = 'suspected_ai', String? details}) async {
     await initializeAnonymous();
     final response = await http.post(
@@ -588,7 +662,9 @@ class FlowLyApiService {
       final transient = response.statusCode == 502 ||
           response.statusCode == 503 ||
           response.statusCode == 504;
-      if (transient && attempt < 2) {
+      // 503 here usually means the server cannot reach Deezer: one retry is
+      // enough before the player looks for the song by name.
+      if (transient && attempt < (response.statusCode == 503 ? 1 : 2)) {
         await Future.delayed(Duration(milliseconds: 400 * (attempt + 1)));
         continue;
       }
