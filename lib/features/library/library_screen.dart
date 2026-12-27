@@ -128,10 +128,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                   ),
                 ),
                 _LibraryRow(
-                  Icons.offline_bolt_rounded,
-                  const Color(0xFF2F5566),
+                  Icons.auto_awesome_rounded,
+                  const Color(0xFFFF5F6D),
                   'Офлайн-рекомендации',
                   '${controller.playlistById(PlayerController.offlinePlaylistId)?.tracks.length ?? 0} треков',
+                  gradient: offlineGradient,
                   useSkeletonWhenNoImage: false,
                   onTapAt: (position) => _openPlaylist(
                     context,

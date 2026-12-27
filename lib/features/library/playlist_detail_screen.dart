@@ -10,6 +10,7 @@ import '../../core/ui/flowly_skeleton.dart';
 
 import '../../navigation/reveal_stagger.dart';
 import '../player/player_controller.dart';
+import '../../core/ui/flowly_sheet.dart';
 import '../player/draggable_player.dart';
 import 'playlist_sheets.dart';
 
@@ -71,6 +72,9 @@ class PlaylistDetailScreen extends StatelessWidget {
         final isDownloads =
             playlist.id == PlayerController.downloadsPlaylistId ||
                 playlist.id == PlayerController.offlinePlaylistId;
+        final isOffline = playlist.id == PlayerController.offlinePlaylistId;
+        final ownPlaylist =
+            !playlist.isSystem && !playlist.id.startsWith('saved_album_');
         final downloadsPlaylist = controller.playlistById(
           PlayerController.downloadsPlaylistId,
         )!;
@@ -86,7 +90,9 @@ class PlaylistDetailScreen extends StatelessWidget {
             );
         final bannerColor = isFavorites
             ? const Color(0xFF8E54E9)
-            : isDownloads
+            : isOffline
+                ? const Color(0xFFFF5F6D)
+                : isDownloads
                 ? const Color(0xFF1E88E5)
                 : playlist.tracks.isNotEmpty
                     ? playlist.tracks.first.color
@@ -110,6 +116,14 @@ class PlaylistDetailScreen extends StatelessWidget {
             centerTitle: true,
             backgroundColor: const Color(0xFF08090B),
             surfaceTintColor: Colors.transparent,
+            actions: [
+              if (ownPlaylist)
+                IconButton(
+                  tooltip: 'Удалить плейлист',
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  onPressed: () => _deletePlaylist(context, playlist),
+                ),
+            ],
           ),
           body: SafeArea(
             top: false,
@@ -129,7 +143,9 @@ class PlaylistDetailScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(22),
                             gradient: isFavorites
                                 ? favoritesGradient
-                                : isDownloads
+                                : isOffline
+                                    ? offlineGradient
+                                    : isDownloads
                                     ? downloadsGradient
                                     : LinearGradient(
                                         begin: Alignment.topLeft,
@@ -199,6 +215,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                                               _playlistArtworkFallback(
                                             isFavorites: isFavorites,
                                             isDownloads: isDownloads,
+                                            isOffline: isOffline,
                                             color: bannerColor,
                                           ),
                                         ),
@@ -216,6 +233,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                                               _playlistArtworkFallback(
                                             isFavorites: isFavorites,
                                             isDownloads: isDownloads,
+                                            isOffline: isOffline,
                                             color: bannerColor,
                                           ),
                                         ),
@@ -224,6 +242,7 @@ class PlaylistDetailScreen extends StatelessWidget {
                                       _playlistArtworkFallback(
                                         isFavorites: isFavorites,
                                         isDownloads: isDownloads,
+                                        isOffline: isOffline,
                                         color: bannerColor,
                                       ),
                                     const SizedBox(width: 14),
@@ -389,15 +408,6 @@ class PlaylistDetailScreen extends StatelessWidget {
                               fontSize: 16,
                             ),
                           ),
-                          SizedBox(height: 6),
-                          Text(
-                            'Добавляй треки через меню с тремя точками в плеере.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white54,
-                              height: 1.35,
-                            ),
-                          ),
                         ],
                       ),
                     ),
@@ -556,9 +566,30 @@ Widget _playlistTrackNetworkArtwork(PlayerTrack track) {
     errorBuilder: (_, __, ___) => const FlowLyArtworkSkeleton(size: 36, radius: 8));
 }
 
+Future<void> _deletePlaylist(
+  BuildContext context,
+  MusicPlaylist playlist,
+) async {
+  final confirmed = await showFlowLySheet<bool>(
+    context,
+    (sheetContext) => FlowLySheet(
+      title: 'Удалить плейлист?',
+      subtitle: '«${playlist.name}» исчезнет из библиотеки. '
+          'Скачанные треки останутся.',
+      actionLabel: 'Удалить',
+      onAction: () => Navigator.pop(sheetContext, true),
+      children: const [],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return;
+  Navigator.of(context).pop();
+  await PlayerController.instance.deletePlaylist(playlist.id);
+}
+
 Widget _playlistArtworkFallback({
   required bool isFavorites,
   required bool isDownloads,
+  required bool isOffline,
   required Color color,
 }) {
   return Container(
@@ -568,17 +599,21 @@ Widget _playlistArtworkFallback({
       color: color.withValues(alpha: .85),
       gradient: isFavorites
           ? favoritesGradient
-          : isDownloads
-              ? downloadsGradient
-              : null,
+          : isOffline
+              ? offlineGradient
+              : isDownloads
+                  ? downloadsGradient
+                  : null,
       borderRadius: BorderRadius.circular(16),
     ),
     child: Icon(
       isFavorites
           ? Icons.favorite_rounded
-          : isDownloads
-              ? Icons.download_rounded
-              : Icons.queue_music_rounded,
+          : isOffline
+              ? Icons.auto_awesome_rounded
+              : isDownloads
+                  ? Icons.download_rounded
+                  : Icons.queue_music_rounded,
       color: Colors.white,
       size: 34,
     ),

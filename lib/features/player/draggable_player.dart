@@ -8,11 +8,16 @@ import 'vertical_track_label.dart';
 import 'player_controller.dart';
 import 'track_backdrop.dart';
 import '../library/playlist_sheets.dart';
+import '../../core/settings/playback_settings.dart';
 
 final GlobalKey<DraggableViewState> draggablePlayerKey =
     GlobalKey<DraggableViewState>();
 
 const double miniPlayerHeight = 56;
+
+/// How far the big player is pulled out (0 to 1). The bottom bar leaves the
+/// screen by the same amount.
+final ValueNotifier<double> playerExpansion = ValueNotifier<double>(0);
 
 /// What a sideways swipe on the mini player does: 1 for the next track, -1 for
 /// the previous one, 0 when it was too short and slow.
@@ -56,7 +61,9 @@ class DraggableViewState extends State<DraggableView>
   @override
   void initState() {
     super.initState();
+    playerExpansion.value = 0;
     _progress = AnimationController(vsync: this, value: 0);
+    _progress.addListener(() => playerExpansion.value = _progress.value);
     _lyricsProgress = AnimationController(vsync: this, duration: _transitionDuration);
   }
 
@@ -228,7 +235,9 @@ class DraggableViewState extends State<DraggableView>
         decorationColor: Colors.transparent,
       ),
       child: AnimatedBuilder(
-        animation: Listenable.merge([_progress, _lyricsProgress, _player]),
+        animation: Listenable.merge(
+          [_progress, _lyricsProgress, _player, PlaybackSettings.instance],
+        ),
       builder: (context, _) {
         final track = _player.currentTrack;
         if (track.title.isEmpty) return const SizedBox.shrink();
@@ -280,7 +289,15 @@ class DraggableViewState extends State<DraggableView>
               ),
               child: Stack(
                 children: [
-                  Positioned.fill(child: TrackBackdrop(track: track)),
+                  Positioned.fill(
+                    child: PlaybackSettings.instance.barFill
+                        // One picture runs from the player into the bar.
+                        ? TrackBackdrop(
+                            track: track,
+                            spanHeight: cardHeight + bottomMargin,
+                          )
+                        : TrackBackdrop(track: track),
+                  ),
                   if (lyricsT > 0)
                     Positioned.fill(
                       child: IgnorePointer(

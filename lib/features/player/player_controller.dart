@@ -1726,6 +1726,18 @@ class PlayerController extends ChangeNotifier {
   }
 
 
+  /// Removes a playlist the listener made; the app's own lists stay.
+  Future<void> deletePlaylist(String playlistId) async {
+    final playlist = playlistById(playlistId);
+    if (playlist == null || playlist.isSystem) return;
+    _playlists = [
+      for (final item in _playlists)
+        if (item.id != playlistId) item,
+    ];
+    notifyListeners();
+    await _persistPlaylists();
+  }
+
   /// Creates a playlist from a Deezer link or a pasted track list.
   Future<({String name, int added, List<String> missing})> importPlaylist(
     String input, {

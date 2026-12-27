@@ -52,25 +52,59 @@ class PopularTracks extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 6),
-          SizedBox(
-            height: _rowHeight(context) * min(preview, tracks.length),
-            child: PageView.builder(
-              key: const ValueKey('top-tracks-pages'),
-              itemCount: (tracks.length / preview).ceil(),
-              itemBuilder: (context, page) => Column(
-                children: [
-                  for (final track
-                      in tracks.skip(page * preview).take(preview))
-                    SizedBox(
-                      height: _rowHeight(context),
-                      child: PopularTrackRow(track: track, queue: tracks),
-                    ),
-                ],
-              ),
-            ),
-          ),
+          _TrackPages(tracks: tracks, rowHeight: _rowHeight(context)),
         ],
       );
+}
+
+class _TrackPages extends StatefulWidget {
+  const _TrackPages({required this.tracks, required this.rowHeight});
+
+  final List<PlayerTrack> tracks;
+  final double rowHeight;
+
+  @override
+  State<_TrackPages> createState() => _TrackPagesState();
+}
+
+class _TrackPagesState extends State<_TrackPages> {
+  // Less than a whole width, so the next page shows that it can be swiped to.
+  late final PageController _controller = PageController(
+    viewportFraction: widget.tracks.length > PopularTracks.preview ? .86 : 1,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const preview = PopularTracks.preview;
+    final tracks = widget.tracks;
+    return SizedBox(
+      height: widget.rowHeight * min(preview, tracks.length),
+      child: PageView.builder(
+        key: const ValueKey('top-tracks-pages'),
+        controller: _controller,
+        padEnds: false,
+        itemCount: (tracks.length / preview).ceil(),
+        itemBuilder: (context, page) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: Column(
+            children: [
+              for (final track in tracks.skip(page * preview).take(preview))
+                SizedBox(
+                  height: widget.rowHeight,
+                  child: PopularTrackRow(track: track, queue: tracks),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class PopularTracksScreen extends StatelessWidget {

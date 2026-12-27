@@ -599,14 +599,6 @@ Future<void> showPlaylistDetailsSheet(
                                 ),
                               ),
                             ),
-                            SizedBox(height: 6),
-                            Center(
-                              child: Text(
-                                'Добавляйте сюда треки через меню плеера.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(color: Colors.white54),
-                              ),
-                            ),
                           ],
                         )
                       : ListView.builder(

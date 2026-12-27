@@ -1,6 +1,7 @@
 import 'dart:async';
 
-import '../profile/profile_screen.dart';
+import '../profile/year_recap.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/data/api/flowly_api_service.dart';
@@ -54,7 +55,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _player.addListener(_syncArtists);
     _loadPreferences();
+  }
+
+  @override
+  void dispose() {
+    _player.removeListener(_syncArtists);
+    _revision.dispose();
+    super.dispose();
+  }
+
+  /// Artists can be followed from a profile or on the first launch.
+  void _syncArtists() {
+    if (!mounted || listEquals(_preferredArtists, _player.favoriteArtists)) {
+      return;
+    }
+    setState(() {
+      _preferredArtists
+        ..clear()
+        ..addAll(_player.favoriteArtists);
+    });
   }
 
   @override
@@ -152,7 +173,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF15171B),
-      builder: (_) => _ArtistPicker(initial: List<String>.from(_preferredArtists)),
+      builder: (_) => ArtistPicker(initial: List<String>.from(_preferredArtists)),
     );
     if (selected == null || !mounted) return;
     setState(() {
@@ -174,8 +195,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
     unawaited(_savePreferences());
   }
 
-  void _push(Widget page) =>
-      Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  // The app's pages have no transition, which leaves a plain route waiting
+  // before it disappears; settings pages slide in and out instead.
+  void _push(Widget page) => Navigator.of(context).push(
+        PageRouteBuilder<void>(
+          transitionDuration: const Duration(milliseconds: 220),
+          reverseTransitionDuration: const Duration(milliseconds: 180),
+          pageBuilder: (_, __, ___) => page,
+          transitionsBuilder: (_, animation, __, child) => SlideTransition(
+            position: animation.drive(
+              Tween(begin: const Offset(1, 0), end: Offset.zero)
+                  .chain(CurveTween(curve: Curves.easeOutCubic)),
+            ),
+            child: child,
+          ),
+        ),
+      );
 
   /// A sub-page that follows this screen's state: its content is built again
   /// after every setState here.
@@ -280,8 +315,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _SettingsRow(
                 icon: Icons.insights_rounded,
                 title: 'Музыкальный профиль',
-                subtitle: 'Статистика и любимое',
-                onTap: () => _push(const ProfileScreen()),
+                subtitle: 'Твои итоги года — в любое время',
+                onTap: () => _push(const YearRecapScreen()),
               ),
             ]),
             const _SettingsSectionTitle('Плеер'),
@@ -415,15 +450,20 @@ class _SettingsGroup extends StatelessWidget {
       );
 }
 
-class _ArtistPicker extends StatefulWidget {
-  const _ArtistPicker({required this.initial});
+class ArtistPicker extends StatefulWidget {
+  const ArtistPicker({
+    super.key,
+    required this.initial,
+    this.title = 'Любимые исполнители',
+  });
   final List<String> initial;
+  final String title;
 
   @override
-  State<_ArtistPicker> createState() => _ArtistPickerState();
+  State<ArtistPicker> createState() => _ArtistPickerState();
 }
 
-class _ArtistPickerState extends State<_ArtistPicker> {
+class _ArtistPickerState extends State<ArtistPicker> {
   final _controller = TextEditingController();
   final _api = FlowLyApiService.instance;
   late final List<String> _selected = List<String>.from(widget.initial);
@@ -521,7 +561,7 @@ class _ArtistPickerState extends State<_ArtistPicker> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
-                  const Expanded(child: Text('Любимые исполнители', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
+                  Expanded(child: Text(widget.title, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
                   TextButton(onPressed: () => Navigator.pop(context, _selected), child: const Text('Готово', style: TextStyle(color: Colors.white))),
                 ]),
                 TextField(controller: _controller, onChanged: _search, decoration: const InputDecoration(hintText: 'Найти исполнителя', prefixIcon: Icon(Icons.search))),

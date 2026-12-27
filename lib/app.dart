@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -7,6 +9,7 @@ import 'core/theme/flowly_accent.dart';
 import 'features/home/home_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/library/library_screen.dart';
+import 'features/settings/artist_onboarding.dart';
 import 'features/settings/settings_screen.dart';
 import 'features/player/draggable_player.dart';
 import 'features/player/player_controller.dart';
@@ -14,7 +17,10 @@ import 'features/player/track_backdrop.dart';
 import 'core/settings/playback_settings.dart';
 
 class FlowLyApp extends StatelessWidget {
-  const FlowLyApp({super.key});
+  const FlowLyApp({super.key, this.askForArtists = false});
+
+  /// Set on the first launch.
+  final bool askForArtists;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<Color>(
@@ -143,14 +149,16 @@ class FlowLyApp extends StatelessWidget {
                 ),
               ),
             ),
-            home: const AppShell(),
+            home: AppShell(askForArtists: askForArtists),
           );
         },
       );
 }
 
 class AppShell extends StatefulWidget {
-  const AppShell({super.key});
+  const AppShell({super.key, this.askForArtists = false});
+
+  final bool askForArtists;
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -175,6 +183,11 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     PlaybackSettings.instance.load();
+    if (widget.askForArtists) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showArtistOnboarding(context);
+      });
+    }
   }
 
   @override
@@ -191,6 +204,25 @@ class _AppShellState extends State<AppShell> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _searchScreenKey.currentState?.openArtistFromPlayer(track, artist);
     });
+  }
+
+  /// The part of the mini player's picture that lies behind the bottom bar.
+  Widget _barBackdrop(
+    BuildContext context,
+    PlayerTrack track,
+    double t,
+    double barHeight,
+  ) {
+    final card = lerpDouble(
+      miniPlayerHeight,
+      MediaQuery.sizeOf(context).height,
+      t,
+    )!;
+    return TrackBackdrop(
+      track: track,
+      spanHeight: card + barHeight * (1 - t),
+      spanTop: card,
+    );
   }
 
   void _selectTab(int index) {
@@ -313,17 +345,29 @@ class _AppShellState extends State<AppShell> {
                   ],
                 ),
               );
-              if (!filled) return bar;
-              return ClipRect(
-                key: const ValueKey('nav-fill'),
-                child: ColoredBox(
-                  color: trackBackdropColor(track),
-                  child: Stack(
-                    children: [
-                      Positioned.fill(child: TrackBackdrop(track: track)),
-                      bar,
-                    ],
-                  ),
+              final barHeight = 54 + MediaQuery.paddingOf(context).bottom;
+              return ValueListenableBuilder<double>(
+                valueListenable: playerExpansion,
+                // Leaves downwards together with the bottom of the player.
+                builder: (context, t, _) => FractionalTranslation(
+                  key: const ValueKey('bottom-bar'),
+                  translation: Offset(0, t),
+                  child: !filled
+                      ? bar
+                      : ClipRect(
+                          key: const ValueKey('nav-fill'),
+                          child: ColoredBox(
+                            color: trackBackdropColor(track),
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: _barBackdrop(context, track, t, barHeight),
+                                ),
+                                bar,
+                              ],
+                            ),
+                          ),
+                        ),
                 ),
               );
             },

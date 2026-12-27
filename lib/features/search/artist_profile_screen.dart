@@ -277,21 +277,6 @@ class _ArtistProfileScreenState extends State<ArtistProfileScreen> {
             ),
           ),
           Positioned(
-            right: 14,
-            top: top + 12,
-            child: PopupMenuButton<VoidCallback>(
-              tooltip: 'Ещё',
-              style: roundButton,
-              icon: const Icon(Icons.more_vert_rounded),
-              color: const Color(0xFF1A1C21),
-              onSelected: (action) => action(),
-              itemBuilder: (_) => [
-                PopupMenuItem(value: _shareArtist, child: const Text('Поделиться')),
-                PopupMenuItem(value: _loadProfile, child: const Text('Обновить')),
-              ],
-            ),
-          ),
-          Positioned(
             left: 20,
             right: 20,
             bottom: 4,

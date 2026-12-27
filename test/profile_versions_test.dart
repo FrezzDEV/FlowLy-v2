@@ -2,6 +2,7 @@ import 'package:flowly/features/player/player_controller.dart';
 import 'package:flowly/features/player/track_versions.dart';
 import 'package:flowly/features/profile/listening_stats.dart';
 import 'package:flowly/features/profile/profile_screen.dart';
+import 'package:flowly/features/profile/year_recap.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -46,6 +47,16 @@ void main() {
       'Band',
     )!;
     expect(upload.title, 'Song (Live)');
+  });
+
+  test('the recap takes the latest year that was listened in', () {
+    final summary = yearSummary({
+      '2025-11': MonthStats(seconds: 60),
+      '2025-12': MonthStats(seconds: 600),
+    }, 2026);
+    expect(summary.year, 2025);
+    expect(summary.stats.seconds, 660);
+    expect(summary.bestMonth, '2025-12');
   });
 
   test('listening is summed by month, artist and genre', () {
